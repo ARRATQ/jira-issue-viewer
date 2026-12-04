@@ -403,3 +403,9 @@ body.is-resizing-column {
   background: var(--color-surface-sunken);
   cursor: not-allowed;
 }
+
+.issue-list__attachments-export {
+  display: flex;
+  justify-content: flex-end;
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+}

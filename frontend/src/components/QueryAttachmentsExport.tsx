@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { apiUrl, ApiError } from '../lib/apiClient';
 import { useDeleteAttachmentExport, useStartAttachmentExport } from '../hooks/useAttachmentExports';
+import type { AttachmentExportScope } from '../hooks/useAttachmentExports';
 import type { AttachmentExport } from '../types/attachmentExport';
 import './QueryAttachmentsExport.css';
 
@@ -9,6 +10,8 @@ interface QueryAttachmentsExportProps {
   queryName: string;
   /** Dernier export de cette requête, s'il existe. */
   job: AttachmentExport | undefined;
+  /** 'admin' (défaut) : Admin › Requêtes ; 'me' : vue de la requête. */
+  scope?: AttachmentExportScope;
 }
 
 const BYTE_UNITS = ['octets', 'Ko', 'Mo', 'Go', 'To'];
@@ -32,14 +35,20 @@ function errorText(err: unknown): string {
   return err instanceof ApiError ? err.message : "Erreur lors de l'export des pièces jointes";
 }
 
-// Réservé à l'admin : export de toutes les pièces jointes des tickets de la
-// requête (un dossier par ticket + manifest.csv). Le zip est construit en
+// Export de toutes les pièces jointes visibles des tickets de la requête (un
+// dossier par ticket + manifest.csv). Un admin exporte tout ; un utilisateur
+// seulement les pièces jointes du rapporteur, comme dans le drawer. Le zip est construit en
 // tâche de fond sur le serveur ; une fois prêt, il est téléchargé nativement
 // par le navigateur (taille connue, reprise possible). Un flux unique de
 // plusieurs Go était coupé par un proxy ou le navigateur.
-export function QueryAttachmentsExport({ queryId, queryName, job }: QueryAttachmentsExportProps): ReactElement {
-  const start = useStartAttachmentExport();
-  const remove = useDeleteAttachmentExport();
+export function QueryAttachmentsExport({
+  queryId,
+  queryName,
+  job,
+  scope = 'admin',
+}: QueryAttachmentsExportProps): ReactElement {
+  const start = useStartAttachmentExport(scope);
+  const remove = useDeleteAttachmentExport(scope);
   const isActive = job?.status === 'preparing' || job?.status === 'running';
 
   const startButton = (label: string): ReactElement => (
@@ -47,7 +56,11 @@ export function QueryAttachmentsExport({ queryId, queryName, job }: QueryAttachm
       type="button"
       className="query-attachments-export__button"
       aria-label={`Exporter les pièces jointes de ${queryName}`}
-      title="Toutes les pièces jointes des tickets de la requête (zip + manifest.csv)"
+      title={
+        scope === 'admin'
+          ? 'Toutes les pièces jointes des tickets de la requête (zip + manifest.csv)'
+          : 'Les pièces jointes que vous pouvez consulter, pour tous les tickets de la requête (zip + manifest.csv)'
+      }
       onClick={() => start.mutate(queryId)}
       disabled={start.isPending}
       aria-busy={start.isPending}
@@ -58,7 +71,7 @@ export function QueryAttachmentsExport({ queryId, queryName, job }: QueryAttachm
 
   return (
     <div className="query-attachments-export">
-      {!job && startButton('Exporter les PJ')}
+      {!job && startButton(scope === 'admin' ? 'Exporter les PJ' : 'Télécharger les pièces jointes')}
 
       {job?.status === 'preparing' && (
         <p className="query-attachments-export__status">Préparation : liste des pièces jointes Jira…</p>

@@ -109,6 +109,26 @@ describe('export jobs', () => {
     expect(() => startExportJob(params())).not.toThrow();
   });
 
+  it('lets different users export in parallel, up to the global limit', async () => {
+    const releases: Array<() => void> = [];
+    const blocked = () => new Promise<typeof ENTRIES>((r) => releases.push(() => r(ENTRIES)));
+    const a = startExportJob(params({ userId: 'u1', role: 'USER', loadEntries: blocked }));
+    const b = startExportJob(params({ userId: 'u2', role: 'USER', loadEntries: blocked }));
+    expect(() => startExportJob(params({ userId: 'u3', role: 'USER' }))).toThrow(ExportBusyError);
+    releases.forEach((r) => r());
+    await jobCompletion(a.id);
+    await jobCompletion(b.id);
+  });
+
+  it("does not replace another user's export of the same query", async () => {
+    const mine = startExportJob(params({ userId: 'u1', role: 'USER' }));
+    await jobCompletion(mine.id);
+    const theirs = startExportJob(params({ userId: 'u2', role: 'USER' }));
+    await jobCompletion(theirs.id);
+    expect(getExportJob(mine.id)).toBeDefined();
+    expect(getExportJob(theirs.id)).toBeDefined();
+  });
+
   it('replaces the previous finished export of the same query', async () => {
     const first = startExportJob(params());
     await jobCompletion(first.id);

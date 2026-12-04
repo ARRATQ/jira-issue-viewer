@@ -12,17 +12,20 @@ import { exportZipFileName, writeExportZip, type ExportEntry } from './attachmen
 // Une archive de plusieurs Go ne passe pas en un seul flux HTTP : un proxy ou
 // le navigateur finit par couper la connexion (constaté en production après
 // ~300 s). Le serveur construit donc d'abord le zip sur son disque, en
-// exposant la progression ; l'admin télécharge ensuite un fichier fini, de
+// exposant la progression ; l'utilisateur télécharge ensuite un fichier fini, de
 // taille connue et reprenable (requêtes Range), via une URL à jeton.
 //
 // État en mémoire (backend unique) : un redémarrage perd les tâches, et le
 // dossier d'export est alors vidé au démarrage (resetExportDir).
 
 export type ExportJobStatus = 'preparing' | 'running' | 'done' | 'failed';
+export type ExportRole = 'ADMIN' | 'USER';
 
 export interface ExportJob {
   id: string;
   userId: string;
+  /** Rôle du lanceur : détermine les pièces jointes incluses (USER : celles du rapporteur). */
+  role: ExportRole;
   queryId: string;
   queryName: string;
   jql: string;
@@ -60,11 +63,15 @@ export interface ExportJobView {
 }
 
 export class ExportBusyError extends Error {
-  constructor() {
-    super('Un export est déjà en cours : attendez sa fin ou annulez-le.');
+  constructor(message = 'Un export est déjà en cours : attendez sa fin ou annulez-le.') {
+    super(message);
     this.name = 'ExportBusyError';
   }
 }
+
+// Exports simultanés, tous utilisateurs confondus : protège l'instance Jira
+// et le disque. Chaque utilisateur n'a qu'un export en cours à la fois.
+export const MAX_ACTIVE_EXPORTS = 2;
 
 export const EXPORT_RETENTION_MS = 24 * 3_600_000;
 const SWEEP_INTERVAL_MS = 3_600_000;
@@ -84,6 +91,7 @@ const jobs = new Map<string, JobRuntime>();
 
 export interface StartExportParams {
   userId: string;
+  role?: ExportRole;
   queryId: string;
   queryName: string;
   jql: string;
@@ -159,18 +167,31 @@ async function runJob(runtime: JobRuntime, params: StartExportParams): Promise<v
   }
 }
 
+// Exports partagés : les exports ADMIN (complets) sont communs à tous les
+// admins, comme avant ; ceux d'un USER (filtrés) n'appartiennent qu'à lui.
+function sameAudience(job: ExportJob, userId: string, role: ExportRole): boolean {
+  return role === 'ADMIN' ? job.role === 'ADMIN' : job.userId === userId;
+}
+
 export function startExportJob(params: StartExportParams): ExportJob {
-  // Une seule tâche à la fois : protège l'instance Jira et le disque.
-  if ([...jobs.values()].some((r) => isActive(r.job))) throw new ExportBusyError();
+  const role = params.role ?? 'ADMIN';
+  const active = [...jobs.values()].filter((r) => isActive(r.job));
+  if (active.some((r) => r.job.userId === params.userId)) throw new ExportBusyError();
+  if (active.length >= MAX_ACTIVE_EXPORTS) {
+    throw new ExportBusyError("D'autres exports sont en cours : réessayez dans quelques minutes.");
+  }
 
   // Un nouvel export d'une requête remplace le précédent (et son fichier).
   for (const runtime of [...jobs.values()]) {
-    if (runtime.job.queryId === params.queryId) void removeJob(runtime.job.id);
+    if (runtime.job.queryId === params.queryId && sameAudience(runtime.job, params.userId, role)) {
+      void removeJob(runtime.job.id);
+    }
   }
 
   const job: ExportJob = {
     id: randomUUID(),
     userId: params.userId,
+    role,
     queryId: params.queryId,
     queryName: params.queryName,
     jql: params.jql,
@@ -200,6 +221,12 @@ export function getExportJob(id: string): ExportJob | undefined {
 
 export function listExportJobs(): ExportJob[] {
   return [...jobs.values()].map((r) => r.job);
+}
+
+// Exports visibles depuis un écran : Admin › Requêtes voit les exports
+// complets (ADMIN) ; la vue d'une requête ne voit que ceux de l'utilisateur.
+export function listExportJobsFor(scope: 'admin' | { userId: string }): ExportJob[] {
+  return listExportJobs().filter((j) => (scope === 'admin' ? j.role === 'ADMIN' : j.userId === scope.userId));
 }
 
 export function findJobByDownloadToken(token: string): ExportJob | undefined {

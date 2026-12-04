@@ -5,7 +5,8 @@ import { findJobByDownloadToken } from '../services/exportJobs';
 
 // Téléchargements natifs du navigateur (lien <a href>) : pas d'en-tête
 // Authorization possible. L'accès repose sur le jeton aléatoire (256 bits)
-// de l'export, connu seulement des admins via GET /api/admin/attachments-exports,
+// de l'export, connu seulement de son lanceur (ou des admins pour un export
+// complet) via GET /api/me|admin/attachments-exports,
 // et valable tant que le fichier existe (24 h). Il n'est pas à usage unique :
 // le navigateur doit pouvoir reprendre un téléchargement interrompu.
 export const downloadsRouter = Router();
@@ -15,12 +16,13 @@ downloadsRouter.get(
   asyncHandler(async (req, res) => {
     const job = findJobByDownloadToken(req.params.token!);
     if (!job?.filePath) {
-      res.status(404).json({ error: 'Export introuvable ou expiré : relancez-le depuis Admin › Requêtes.' });
+      res.status(404).json({ error: 'Export introuvable ou expiré : relancez-le.' });
       return;
     }
-    // L'admin qui a lancé l'export doit toujours être un admin actif.
+    // Le lanceur doit toujours être actif ; un export complet (lancé par un
+    // admin) n'est servi que tant que son lanceur est toujours admin.
     const user = await prisma.user.findUnique({ where: { id: job.userId }, select: { role: true, active: true } });
-    if (!user || !user.active || user.role !== 'ADMIN') {
+    if (!user || !user.active || (job.role === 'ADMIN' && user.role !== 'ADMIN')) {
       res.status(403).json({ error: 'Accès interdit' });
       return;
     }

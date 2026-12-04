@@ -9,7 +9,7 @@ import { getBranding, getJiraClientConfig, getPublicConfig, setBranding, setConf
 import { logAction } from '../services/audit';
 import { validatePasswordStrength } from '../lib/passwordPolicy';
 import { JiraClient } from '../lib/jira';
-import { attachmentExportsRouter } from './attachmentExports';
+import { createAttachmentExportsRouter } from './attachmentExports';
 import {
   createQuery,
   deleteQuery,
@@ -25,7 +25,7 @@ export const adminRouter = Router();
 adminRouter.use(authMiddleware, requireAdmin);
 
 // Export des pièces jointes en tâche de fond (voir routes/attachmentExports.ts).
-adminRouter.use(attachmentExportsRouter);
+adminRouter.use(createAttachmentExportsRouter('admin'));
 
 // Volontairement simple : on vérifie la forme générale, pas la délivrabilité.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
