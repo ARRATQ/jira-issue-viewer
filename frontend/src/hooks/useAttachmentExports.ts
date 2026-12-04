@@ -2,7 +2,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/apiClient';
 import type { AttachmentExport } from '../types/attachmentExport';
 
-const EXPORTS_KEY = ['admin', 'attachment-exports'] as const;
+// 'admin' : Admin › Requêtes, exports complets partagés entre admins.
+// 'me' : vue d'une requête (tous rôles), exports propres à l'utilisateur et
+// limités aux pièces jointes qu'il a le droit de voir.
+export type AttachmentExportScope = 'admin' | 'me';
+
+const BASE_PATH: Record<AttachmentExportScope, string> = { admin: '/api/admin', me: '/api/me' };
+
+function exportsKey(scope: AttachmentExportScope) {
+  return [scope, 'attachment-exports'] as const;
+}
+
 // Rafraîchissement de la progression tant qu'un export tourne.
 const POLL_INTERVAL_MS = 2_000;
 
@@ -10,31 +20,31 @@ function isActive(job: AttachmentExport): boolean {
   return job.status === 'preparing' || job.status === 'running';
 }
 
-export function useAttachmentExports() {
+export function useAttachmentExports(scope: AttachmentExportScope = 'admin') {
   return useQuery({
-    queryKey: EXPORTS_KEY,
-    queryFn: () => apiFetch<{ exports: AttachmentExport[] }>('/api/admin/attachments-exports'),
-    refetchInterval: (query) => (query.state.data?.exports.some(isActive) ? POLL_INTERVAL_MS : false),
+    queryKey: exportsKey(scope),
+    queryFn: () => apiFetch<{ exports: AttachmentExport[] }>(`${BASE_PATH[scope]}/attachments-exports`),
+    refetchInterval: (query) => (query.state.data?.exports?.some(isActive) ? POLL_INTERVAL_MS : false),
   });
 }
 
-export function useStartAttachmentExport() {
+export function useStartAttachmentExport(scope: AttachmentExportScope = 'admin') {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (queryId: string) =>
-      apiFetch<AttachmentExport>(`/api/admin/queries/${encodeURIComponent(queryId)}/attachments-export`, {
+      apiFetch<AttachmentExport>(`${BASE_PATH[scope]}/queries/${encodeURIComponent(queryId)}/attachments-export`, {
         method: 'POST',
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: EXPORTS_KEY }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: exportsKey(scope) }),
   });
 }
 
 // Annule un export en cours ou supprime un export terminé.
-export function useDeleteAttachmentExport() {
+export function useDeleteAttachmentExport(scope: AttachmentExportScope = 'admin') {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (exportId: string) =>
-      apiFetch<void>(`/api/admin/attachments-exports/${encodeURIComponent(exportId)}`, { method: 'DELETE' }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: EXPORTS_KEY }),
+      apiFetch<void>(`${BASE_PATH[scope]}/attachments-exports/${encodeURIComponent(exportId)}`, { method: 'DELETE' }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: exportsKey(scope) }),
   });
 }

@@ -8,6 +8,7 @@ import { IssueList } from '../src/pages/IssueList';
 vi.mock('../src/lib/apiClient', () => ({
   apiFetch: vi.fn(),
   apiFetchBlob: vi.fn(),
+  apiUrl: (path: string) => `https://app.example.com${path}`,
   ApiError: class ApiError extends Error {},
 }));
 
@@ -263,6 +264,57 @@ describe('IssueList', () => {
 
     expect(screen.getByText(/Aucune issue ne correspond à ces filtres/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Exporter CSV/ })).toBeDisabled();
+  });
+
+  it('lets the user pick any permitted field for the CSV, with "Tout sélectionner"', async () => {
+    vi.mocked(apiFetch).mockResolvedValue(LIST_WITH_AVAILABLE_COLUMNS);
+    renderWithProviders(<IssueList />);
+
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir les champs à exporter' }));
+    const panel = screen.getByRole('group', { name: 'Champs à exporter' });
+    // Par défaut : les colonnes affichées.
+    expect(within(panel).getByRole('checkbox', { name: 'Profil Export' })).toBeChecked();
+    expect(within(panel).getByRole('checkbox', { name: 'Raison Sociale' })).not.toBeChecked();
+
+    fireEvent.click(within(panel).getByRole('checkbox', { name: /Tout sélectionner/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Exporter 2 champs en CSV' }));
+
+    const lines = exportedCsv().replace('\uFEFF', '').split('\r\n');
+    expect(lines[0]).toBe('Clé;Résumé;Statut;Type;Profil Export;Raison Sociale');
+    expect(lines[1]).toBe('PROJ-1;Ticket un;Open;Task;Débutant;Acme');
+    // Le choix des champs exportés ne modifie pas le tableau.
+    expect(within(screen.getByRole('table')).queryByRole('columnheader', { name: 'Raison Sociale' })).not.toBeInTheDocument();
+  });
+
+  it('starts the attachments export of the query for the current user', async () => {
+    vi.mocked(apiFetch).mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path === '/api/me/attachments-exports') return { exports: [] };
+      if (path === '/api/me/queries/q1/attachments-export' && options?.method === 'POST') {
+        return { id: 'job-1', queryId: 'q1', status: 'preparing' };
+      }
+      return LIST_WITH_AVAILABLE_COLUMNS;
+    });
+    renderWithProviders(<IssueList />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Exporter les pièces jointes de Export' }));
+    await vi.waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith('/api/me/queries/q1/attachments-export', expect.objectContaining({ method: 'POST' })),
+    );
+  });
+
+  it('hides the attachments export when no ticket has a visible attachment', async () => {
+    vi.mocked(apiFetch).mockResolvedValue({
+      ...LIST_WITH_AVAILABLE_COLUMNS,
+      issues: LIST_WITH_AVAILABLE_COLUMNS.issues.map((i) => ({
+        ...i,
+        extraFields: { ...i.extraFields, 'Nombre de pièces jointes': '0' },
+      })),
+    });
+    renderWithProviders(<IssueList />);
+
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: /Exporter les pièces jointes/ })).not.toBeInTheDocument();
   });
 
   describe('pagination', () => {

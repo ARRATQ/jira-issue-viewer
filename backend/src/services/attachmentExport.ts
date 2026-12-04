@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { JiraApiError, type JiraAttachmentMeta, type JiraAttachmentStream, type JiraClient } from '../lib/jira';
-import { uniqueEntryNames, writeZip } from './attachmentArchive';
+import { uniqueEntryNames, visibleAttachmentsFor, writeZip } from './attachmentArchive';
 
 export { ZipAbortedError as ExportAbortedError } from './attachmentArchive';
 
-// Export admin de toutes les pièces jointes d'une requête sauvegardée, destiné
+// Export de toutes les pièces jointes (visibles) d'une requête sauvegardée, destiné
 // à être intégré dans une autre plateforme : un dossier par ticket et, à la
 // racine, un manifeste CSV qui relie chaque fichier à la clé de son ticket.
 
@@ -112,16 +112,21 @@ export function exportZipFileName(queryName: string, date: Date = new Date()): s
 // pour ne pas attendre ticket par ticket, sans surcharger l'instance Jira.
 const METADATA_CONCURRENCY = 5;
 
+// `role` applique la même règle de visibilité que le drawer et le zip d'un
+// ticket : un USER n'exporte que les pièces jointes du rapporteur.
 export async function fetchIssueAttachments(
   client: Pick<JiraClient, 'getAttachmentsWithReporter'>,
   keys: readonly string[],
+  role: 'ADMIN' | 'USER' = 'ADMIN',
 ): Promise<IssueAttachments[]> {
   const results: IssueAttachments[] = [];
   for (let i = 0; i < keys.length; i += METADATA_CONCURRENCY) {
     const batch = await Promise.all(
       keys.slice(i, i + METADATA_CONCURRENCY).map(async (key) => ({
         key,
-        attachments: (await client.getAttachmentsWithReporter(key)).attachments,
+        attachments: await client
+          .getAttachmentsWithReporter(key)
+          .then(({ attachments, reporterId }) => visibleAttachmentsFor(role, attachments, reporterId)),
       })),
     );
     results.push(...batch);

@@ -24,6 +24,9 @@ import { IssueFilters } from '../components/IssueFilters';
 import { ActiveFilterChips } from '../components/ActiveFilterChips';
 import { StatusSummary } from '../components/StatusSummary';
 import { DensityToggle } from '../components/DensityToggle';
+import { CsvExportMenu } from '../components/CsvExportMenu';
+import { QueryAttachmentsExport } from '../components/QueryAttachmentsExport';
+import { useAttachmentExports } from '../hooks/useAttachmentExports';
 import { Highlight } from '../components/Highlight';
 import { PAGE_SIZE_OPTIONS, Pagination } from '../components/Pagination';
 import type { IssueSummary } from '../types/issue';
@@ -55,6 +58,18 @@ function distinctStatuses(issues: IssueSummary[]): string[] {
 }
 
 const NO_COLUMNS: FieldRef[] = [];
+
+// Colonne calculée par le backend (ATTACHMENT_COUNT_COLUMN), déjà limitée aux
+// pièces jointes visibles par l'utilisateur.
+const ATTACHMENT_COUNT_COLUMN = 'Nombre de pièces jointes';
+
+// Masque l'export des pièces jointes seulement quand le backend indique
+// explicitement qu'aucun ticket n'en a de visible.
+function hasAnyVisibleAttachment(issues: IssueSummary[]): boolean {
+  const counts = issues.map((issue) => issue.extraFields[ATTACHMENT_COUNT_COLUMN]);
+  if (counts.every((count) => count === undefined || count === null)) return true;
+  return counts.some((count) => Number(count) > 0);
+}
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record;
@@ -90,6 +105,8 @@ export function IssueList(): ReactElement {
   );
   const { widths, setWidth, resetWidth } = useColumnWidths(user?.id ?? 'anonymous', queryId);
   const { density, setDensity } = useDensity(user?.id ?? 'anonymous');
+  const attachmentExports = useAttachmentExports('me');
+  const hasVisibleAttachments = useMemo(() => hasAnyVisibleAttachment(data?.issues ?? []), [data]);
   // Glisser-déposer des en-têtes : colonne saisie (ref, pas d'effet sur le
   // rendu) et colonne survolée (état, pour le repère visuel de dépôt).
   const draggedColumnRef = useRef<string | null>(null);
@@ -324,9 +341,14 @@ export function IssueList(): ReactElement {
     updateView({ pageSize: size });
   }
 
-  function exportCsv(): void {
+  // Exporte les issues filtrées avec les champs choisis (par défaut : les
+  // colonnes affichées). Les dates sont exportées sans l'heure, comme à l'écran.
+  function exportCsv(columns: FieldRef[]): void {
     if (!data) return;
-    downloadCsv(csvFileName(data.queryName), buildIssuesCsv(sortedIssues, visibleColumns, dateColumns));
+    const exportDateColumns = new Set(
+      columns.filter((col) => isDateColumn(issues, col.fieldName)).map((col) => col.fieldName),
+    );
+    downloadCsv(csvFileName(data.queryName), buildIssuesCsv(sortedIssues, columns, exportDateColumns));
   }
 
   function closeDrawer(): void {
@@ -367,10 +389,27 @@ export function IssueList(): ReactElement {
           {filteredIssues.length} / {issues.length} issue
           {issues.length > 1 ? 's' : ''}
         </span>
-        <button type="button" className="issue-list__export" onClick={exportCsv} disabled={filteredIssues.length === 0}>
-          Exporter CSV
-        </button>
+        <CsvExportMenu
+          availableColumns={availableColumns}
+          visibleColumns={visibleColumns}
+          disabled={filteredIssues.length === 0}
+          onExport={exportCsv}
+        />
       </div>
+
+      {/* Même export en tâche de fond que dans Admin › Requêtes, limité aux
+          pièces jointes visibles par l'utilisateur (tous les tickets de la
+          requête, indépendamment des filtres). */}
+      {hasVisibleAttachments && (
+        <div className="issue-list__attachments-export">
+          <QueryAttachmentsExport
+            scope="me"
+            queryId={queryId}
+            queryName={data.queryName}
+            job={attachmentExports.data?.exports?.find((e) => e.queryId === queryId)}
+          />
+        </div>
+      )}
 
       <IssueFilters
         statusOptions={statusOptions}

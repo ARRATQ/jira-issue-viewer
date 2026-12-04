@@ -1,0 +1,61 @@
+.csv-export {
+  display: inline-flex;
+}
+
+.csv-export__main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.csv-export__toggle {
+  margin-left: -1px;
+  padding-inline: var(--space-2);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.csv-export__toggle[aria-expanded='true'] {
+  border-color: var(--color-accent);
+}
+
+/* Le bouton est en bout de barre d'outils : le menu s'ouvre vers la gauche. */
+.csv-export__panel {
+  left: auto;
+  right: 0;
+}
+
+.csv-export__hint {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.csv-export__all {
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.csv-export__submit {
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.csv-export__submit:hover {
+  background: var(--color-accent-hover);
+}
+
+.csv-export__submit:focus-visible,
+.csv-export__toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

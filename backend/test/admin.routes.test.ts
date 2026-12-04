@@ -734,4 +734,113 @@ describe('attachments export jobs (background zip + resumable download)', () => 
 
     expect((await start(query.id, admin.id)).status).toBe(404);
   });
+
+  describe('from the query view (/api/me), for every role', () => {
+    async function createUser(email = 'user@example.com') {
+      return fakePrisma.user.create({ data: { email, name: 'User', passwordHash: 'x', role: 'USER' } });
+    }
+
+    function startAsUser(queryId: string, sub: string) {
+      return request(createApp())
+        .post(`/api/me/queries/${queryId}/attachments-export`)
+        .set('Authorization', `Bearer ${tokenFor('USER', sub)}`);
+    }
+
+    function listAsUser(sub: string) {
+      return request(createApp())
+        .get('/api/me/attachments-exports')
+        .set('Authorization', `Bearer ${tokenFor('USER', sub)}`);
+    }
+
+    // PROJ-1 : une PJ du rapporteur + une d'un tiers ; PROJ-2 : seulement un
+    // tiers ; PROJ-3 : une PJ du rapporteur.
+    function stubJiraWithReporter() {
+      fakeJiraClient.searchIssues.mockResolvedValue({
+        issues: [
+          { ...summary('PROJ-1', 2), attachmentCounts: { all: 2, fromReporter: 1 } },
+          { ...summary('PROJ-2', 1), attachmentCounts: { all: 1, fromReporter: 0 } },
+          { ...summary('PROJ-3', 1), attachmentCounts: { all: 1, fromReporter: 1 } },
+        ],
+        total: 3,
+      });
+      const byKey: Record<string, ReturnType<typeof meta>[]> = {
+        'PROJ-1': [{ ...meta('1', 'cin.pdf'), authorId: 'reporter' }, meta('2', 'note-interne.pdf')],
+        'PROJ-2': [meta('3', 'rapport.pdf')],
+        'PROJ-3': [{ ...meta('4', 'rib.pdf'), authorId: 'reporter' }],
+      };
+      fakeJiraClient.getAttachmentsWithReporter.mockImplementation(async (key: string) => ({
+        attachments: byKey[key] ?? [],
+        reporterId: 'reporter',
+      }));
+      fakeJiraClient.getAttachmentStream.mockImplementation(async (url: string) => ({
+        body: Readable.toWeb(Readable.from([Buffer.from(`data:${url}`)])),
+        contentType: 'text/plain',
+        contentLength: null,
+      }));
+    }
+
+    it('exports only the attachments a USER can see (those of the reporter)', async () => {
+      const user = await createUser();
+      const query = await createSavedQuery({ name: 'Réclamations', jql: 'project = PROJ' });
+      stubJiraWithReporter();
+
+      const res = await startAsUser(query.id, user.id);
+      expect(res.status).toBe(202);
+      await jobCompletion(res.body.id as string);
+      expect(fakeJiraClient.getAttachmentsWithReporter.mock.calls.map((c) => c[0])).toEqual(['PROJ-1', 'PROJ-3']);
+
+      const [view] = (await listAsUser(user.id)).body.exports as Array<{ downloadUrl: string; doneFiles: number }>;
+      expect(view).toMatchObject({ status: 'done', doneFiles: 2 });
+      const zip = await binary(request(createApp()).get(view!.downloadUrl));
+      expect(zip.status).toBe(200);
+      expect(Object.keys(readZip(zip.body as Buffer))).toEqual(['PROJ-1/cin.pdf', 'PROJ-3/rib.pdf', 'manifest.csv']);
+    });
+
+    it('returns 404 when no ticket has an attachment visible to the USER', async () => {
+      const user = await createUser();
+      const query = await createSavedQuery({ name: 'R', jql: 'project = PROJ' });
+      fakeJiraClient.searchIssues.mockResolvedValue({ issues: [summary('PROJ-1', 3)], total: 1 });
+
+      expect((await startAsUser(query.id, user.id)).status).toBe(404);
+    });
+
+    it("keeps each user's exports private: not listed, not deletable by others, not shown to admins", async () => {
+      const owner = await createUser('owner@example.com');
+      const other = await createUser('other@example.com');
+      const admin = await createAdmin();
+      const query = await createSavedQuery({ name: 'R', jql: 'project = PROJ' });
+      stubJiraWithReporter();
+      const res = await startAsUser(query.id, owner.id);
+      await jobCompletion(res.body.id as string);
+
+      expect((await listAsUser(other.id)).body.exports).toEqual([]);
+      expect((await list(admin.id)).body.exports).toEqual([]);
+      const del = await request(createApp())
+        .delete(`/api/me/attachments-exports/${res.body.id as string}`)
+        .set('Authorization', `Bearer ${tokenFor('USER', other.id)}`);
+      expect(del.status).toBe(404);
+      expect((await listAsUser(owner.id)).body.exports).toHaveLength(1);
+
+      const ownDel = await request(createApp())
+        .delete(`/api/me/attachments-exports/${res.body.id as string}`)
+        .set('Authorization', `Bearer ${tokenFor('USER', owner.id)}`);
+      expect(ownDel.status).toBe(204);
+    });
+
+    it('refuses the download once the user who launched it is deactivated', async () => {
+      const user = await createUser();
+      const query = await createSavedQuery({ name: 'R', jql: 'project = PROJ' });
+      stubJiraWithReporter();
+      const res = await startAsUser(query.id, user.id);
+      await jobCompletion(res.body.id as string);
+      const [view] = (await listAsUser(user.id)).body.exports as Array<{ downloadUrl: string }>;
+      await fakePrisma.user.update({ where: { id: user.id }, data: { active: false } });
+
+      expect((await request(createApp()).get(view!.downloadUrl)).status).toBe(403);
+    });
+
+    it('requires authentication', async () => {
+      expect((await request(createApp()).get('/api/me/attachments-exports')).status).toBe(401);
+    });
+  });
 });
