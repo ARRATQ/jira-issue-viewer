@@ -256,3 +256,57 @@ describe('IssueDetailDrawer — attachments filtered by reporter for the USER ro
     expect(await screen.findByRole('alert')).toHaveTextContent("Erreur lors de la création de l'archive");
   });
 });
+
+describe('IssueDetailDrawer — statut de suivi partagé', () => {
+  function renderWithTracking(tracking: Parameters<typeof IssueDetailDrawer>[0]['tracking']) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <IssueDetailDrawer
+          queryId="q1"
+          tabs={TABS}
+          autresVisibleToUser={false}
+          issueKey="PROJ-1"
+          tracking={tracking}
+          isExpanded={false}
+          onClose={() => {}}
+          onToggleExpand={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    setAuth({ accessToken: 't', refreshToken: 'r', user: { id: 'u1', email: 'u@example.com', name: 'U', role: 'USER' } });
+  });
+
+  it('shows who took the dossier in charge', async () => {
+    renderWithTracking({
+      freshness: null,
+      lastSeenAt: null,
+      workStatus: { status: 'IN_PROGRESS', userId: 'u2', userName: 'Karim', updatedAt: '2026-12-09T08:00:00.000Z' },
+    });
+    await screen.findByText('Raison Sociale');
+    expect(screen.getByLabelText('Suivi')).toHaveValue('IN_PROGRESS');
+    expect(screen.getByText(/Pris en charge par/)).toHaveTextContent('Pris en charge par Karim le 09/12/2026');
+  });
+
+  it('saves the chosen status for the dossier', async () => {
+    vi.mocked(apiFetch).mockImplementation((path: string) =>
+      path === '/api/issues/PROJ-1/work-status'
+        ? Promise.resolve({ workStatus: { status: 'DONE', userId: 'u1', userName: 'U', updatedAt: '2026-12-10T08:00:00.000Z' } })
+        : Promise.resolve(ISSUE_DETAIL),
+    );
+    renderWithTracking(null);
+    await screen.findByText('Raison Sociale');
+
+    fireEvent.change(screen.getByLabelText('Suivi'), { target: { value: 'DONE' } });
+
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith('/api/issues/PROJ-1/work-status', {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'DONE' }),
+      }),
+    );
+  });
+});

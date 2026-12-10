@@ -15,11 +15,12 @@ describe('issueListView', () => {
 
   it('reads search, status, column and date filters, sort and pagination', () => {
     const view = parse(
-      'q=acme&statut=Done&f.Raison+Sociale=Globex&du.Created=2026-10-01&au.Created=2026-10-31&tri=summary&ordre=desc&page=3&parPage=50',
+      'q=acme&statut=Done&suivi=nouveaux&f.Raison+Sociale=Globex&du.Created=2026-10-01&au.Created=2026-10-31&tri=summary&ordre=desc&page=3&parPage=50',
     );
     expect(view).toEqual({
       search: 'acme',
       status: 'Done',
+      tracking: 'nouveaux',
       columnFilters: { 'Raison Sociale': 'Globex' },
       dateFilters: { Created: { from: '2026-10-01', to: '2026-10-31' } },
       sort: { column: 'summary', direction: 'desc' },
@@ -43,6 +44,7 @@ describe('issueListView', () => {
       {
         search: ' acme ',
         status: 'Done',
+        tracking: 'moi',
         columnFilters: { 'Raison Sociale': 'Globex', Ville: '' },
         dateFilters: { Created: { from: '2026-10-01', to: '' } },
         sort: { column: 'key', direction: 'asc' },
@@ -54,6 +56,7 @@ describe('issueListView', () => {
     expect(Object.fromEntries(params)).toEqual({
       q: ' acme ',
       statut: 'Done',
+      suivi: 'moi',
       'f.Raison Sociale': 'Globex',
       'du.Created': '2026-10-01',
       tri: 'key',
@@ -67,6 +70,7 @@ describe('issueListView', () => {
     const view: IssueListView = {
       search: 'société',
       status: 'En cours',
+      tracking: 'IN_PROGRESS',
       columnFilters: { 'Nom & Prénom': ':vide' },
       dateFilters: { Created: { from: '', to: '2026-10-28' } },
       sort: { column: 'Created', direction: 'desc' },

@@ -1,8 +1,9 @@
 import { formatDisplayDate } from './dateValues';
 import type { IssueListView } from './issueListView';
 import { EMPTY_FILTER, NOT_EMPTY_FILTER } from './issueTable';
+import { trackingFilterLabel } from './issueTracking';
 
-export type ActiveFilterKind = 'search' | 'status' | 'column' | 'date';
+export type ActiveFilterKind = 'search' | 'status' | 'tracking' | 'column' | 'date';
 
 export interface ActiveFilter {
   id: string;
@@ -35,6 +36,9 @@ export function describeActiveFilters(
   const search = view.search.trim();
   if (search) filters.push({ id: 'search', kind: 'search', label: `Recherche : « ${search} »` });
   if (view.status) filters.push({ id: 'status', kind: 'status', label: `Statut : ${view.status}` });
+  if (view.tracking) {
+    filters.push({ id: 'tracking', kind: 'tracking', label: `Suivi : ${trackingFilterLabel(view.tracking)}` });
+  }
   for (const field of visibleColumns) {
     if (dateColumns.has(field)) {
       const range = view.dateFilters[field];

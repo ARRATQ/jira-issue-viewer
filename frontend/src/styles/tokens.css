@@ -17,6 +17,12 @@
   --color-status-done-bg: oklch(92% 0.06 150);
   --color-status-done-text: oklch(40% 0.11 150);
 
+  /* Suivi des dossiers : badge « Mis à jour » et statut « À traiter ». */
+  --color-fresh-updated-bg: oklch(93% 0.07 80);
+  --color-fresh-updated-text: oklch(42% 0.11 65);
+  --color-work-todo-bg: oklch(94% 0.04 300);
+  --color-work-todo-text: oklch(42% 0.12 300);
+
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
@@ -50,6 +56,10 @@
     --color-status-progress-text: oklch(86% 0.07 255);
     --color-status-done-bg: oklch(33% 0.07 150);
     --color-status-done-text: oklch(87% 0.08 150);
+    --color-fresh-updated-bg: oklch(35% 0.07 70);
+    --color-fresh-updated-text: oklch(88% 0.09 80);
+    --color-work-todo-bg: oklch(33% 0.07 300);
+    --color-work-todo-text: oklch(87% 0.07 300);
     --color-bg: oklch(18% 0.008 250);
     --color-surface: oklch(22% 0.01 250);
     --color-surface-sunken: oklch(16% 0.008 250);

@@ -13,9 +13,33 @@ export interface IssueBase {
 // Catégorie Jira du statut, qui fixe la couleur de sa pastille.
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
 
+// Suivi des dossiers : statut de traitement partagé entre utilisateurs
+// (À traiter / En cours / Traité) avec la personne qui l'a pris en charge.
+export type WorkStatus = 'TODO' | 'IN_PROGRESS' | 'DONE';
+
+export interface WorkStatusInfo {
+  status: WorkStatus;
+  userId: string;
+  userName: string;
+  updatedAt: string;
+}
+
+// Fraîcheur propre à l'utilisateur : nouveau / modifié depuis sa dernière
+// consultation (dans Jira, ou statut de suivi changé par un collègue).
+export type Freshness = 'new' | 'updated' | null;
+
+export interface IssueTracking {
+  freshness: Freshness;
+  lastSeenAt: string | null;
+  workStatus: WorkStatusInfo | null;
+}
+
 export interface IssueSummary extends IssueBase {
   statusCategory: StatusCategory | null;
+  created?: string | null;
+  updated?: string | null;
   extraFields: Record<string, string | null>;
+  tracking?: IssueTracking | null;
 }
 
 export interface IssueField {

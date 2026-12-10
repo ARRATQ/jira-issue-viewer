@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { DateRange } from '../lib/issueListView';
 import { EMPTY_FILTER, NOT_EMPTY_FILTER } from '../lib/issueTable';
+import { TRACKING_FILTER_OPTIONS } from '../lib/issueTracking';
 
 // Type de filtre d'une colonne dynamique : période pour les dates, saisie
 // « contient » au-delà de TEXT_SEARCH_THRESHOLD valeurs, liste sinon.
@@ -14,11 +15,13 @@ export interface ColumnFilterOption {
 interface IssueFiltersProps {
   statusOptions: string[];
   status: string;
+  tracking: string;
   columns: ColumnFilterOption[];
   columnFilters: Record<string, string>;
   dateFilters: Record<string, DateRange>;
   canReset: boolean;
   onStatusChange: (value: string) => void;
+  onTrackingChange: (value: string) => void;
   onColumnFilterChange: (fieldName: string, value: string) => void;
   onDateFilterChange: (fieldName: string, bound: keyof DateRange, value: string) => void;
   onReset: () => void;
@@ -31,11 +34,13 @@ function isPresenceFilter(value: string): boolean {
 export function IssueFilters({
   statusOptions,
   status,
+  tracking,
   columns,
   columnFilters,
   dateFilters,
   canReset,
   onStatusChange,
+  onTrackingChange,
   onColumnFilterChange,
   onDateFilterChange,
   onReset,
@@ -49,6 +54,17 @@ export function IssueFilters({
           {statusOptions.map((value) => (
             <option key={value} value={value}>
               {value}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Suivi
+        <select value={tracking} onChange={(e) => onTrackingChange(e.target.value)}>
+          <option value="">Tous</option>
+          {TRACKING_FILTER_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

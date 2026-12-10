@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { authRouter } from './routes/auth';
 import { queriesRouter } from './routes/queries';
+import { issuesRouter } from './routes/issues';
 import { adminRouter } from './routes/admin';
 import { downloadsRouter } from './routes/downloads';
 import { meRouter } from './routes/me';
@@ -28,6 +29,7 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/branding', brandingRouter);
   app.use('/api/queries', queriesRouter);
+  app.use('/api/issues', issuesRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/me', meRouter);
   app.use('/api/downloads', downloadsRouter);

@@ -92,16 +92,16 @@ test.describe('tableau des issues : en-tête figé, largeurs, ordre des colonnes
   });
 
   test('reorders dynamic columns by drag and drop and keeps the order after reload', async ({ page }) => {
-    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Profil Export', 'Raison Sociale']);
+    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Profil Export', 'Raison Sociale']);
 
     await page
       .getByRole('columnheader', { name: /Profil Export/ })
       .dragTo(page.getByRole('columnheader', { name: /Raison Sociale/ }));
 
-    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Raison Sociale', 'Profil Export']);
+    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Raison Sociale', 'Profil Export']);
     await page.reload();
     await expect(page.getByRole('table')).toBeVisible();
-    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Raison Sociale', 'Profil Export']);
+    expect(await headerLabels(page)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Raison Sociale', 'Profil Export']);
   });
 
   test('keeps filters and search in a shareable URL that survives a reload', async ({ page }) => {

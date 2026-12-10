@@ -125,6 +125,7 @@ describe('GET /api/queries/:queryId/issues', () => {
         issueType: 'Task',
         // USER : seules les pièces jointes du rapporteur sont comptées.
         extraFields: { 'Profil Export': 'Débutant', 'Offre Export': 'Premium', 'Nombre de pièces jointes': '1' },
+        tracking: { freshness: null, lastSeenAt: null, workStatus: null },
       },
     ]);
     // Les champs des onglets visibles sont récupérés aussi, pour que
