@@ -15,6 +15,7 @@ export interface FakeUser {
   role: 'ADMIN' | 'USER';
   active: boolean;
   mustChangePassword: boolean;
+  trackingSince?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +50,26 @@ export interface FakeSavedQuery {
   updatedAt: Date;
 }
 
+export interface FakeIssueView {
+  userId: string;
+  issueKey: string;
+  lastSeenAt: Date;
+}
+
+export interface FakeIssueWorkStatus {
+  issueKey: string;
+  status: 'TODO' | 'IN_PROGRESS' | 'DONE';
+  userId: string;
+  updatedAt: Date;
+}
+
+type KeyFilter = { in: string[] } | string | undefined;
+
+function matchesKey(value: string, filter: KeyFilter): boolean {
+  if (filter === undefined) return true;
+  return typeof filter === 'string' ? value === filter : filter.in.includes(value);
+}
+
 type Select = Record<string, boolean> | undefined;
 
 function pick<T extends Record<string, unknown>>(obj: T, select: Select): Partial<T> {
@@ -74,8 +95,25 @@ export function createFakePrisma() {
   const configs = new Map<string, FakeAppConfig>();
   const auditLogs: FakeAuditLog[] = [];
   const savedQueries = new Map<string, FakeSavedQuery>();
+  let issueViews: FakeIssueView[] = [];
+  const workStatuses = new Map<string, FakeIssueWorkStatus>();
 
-  const state = { users, configs, auditLogs, savedQueries };
+  const state = {
+    users,
+    configs,
+    auditLogs,
+    savedQueries,
+    workStatuses,
+    get issueViews() {
+      return issueViews;
+    },
+  };
+
+  function withUser(row: FakeIssueWorkStatus, include?: { user?: { select: Select } }) {
+    if (!include?.user) return { ...row };
+    const user = users.get(row.userId);
+    return { ...row, user: user ? pick(user, include.user.select) : null };
+  }
 
   return {
     __state: state,
@@ -84,6 +122,73 @@ export function createFakePrisma() {
       configs.clear();
       auditLogs.length = 0;
       savedQueries.clear();
+      issueViews = [];
+      workStatuses.clear();
+    },
+
+    // Les opérations sont déjà des promesses : on se contente de les attendre.
+    async $transaction<T>(operations: Promise<T>[]): Promise<T[]> {
+      const results: T[] = [];
+      for (const op of operations) results.push(await op);
+      return results;
+    },
+
+    issueView: {
+      async findMany({ where }: { where: { userId?: string; issueKey?: KeyFilter } }) {
+        return issueViews.filter(
+          (v) => (!where.userId || v.userId === where.userId) && matchesKey(v.issueKey, where.issueKey),
+        );
+      },
+      async deleteMany({ where }: { where: { userId?: string; issueKey?: KeyFilter } }) {
+        const before = issueViews.length;
+        issueViews = issueViews.filter(
+          (v) => !((!where.userId || v.userId === where.userId) && matchesKey(v.issueKey, where.issueKey)),
+        );
+        return { count: before - issueViews.length };
+      },
+      async createMany({ data }: { data: FakeIssueView[] }) {
+        for (const row of data) {
+          if (issueViews.some((v) => v.userId === row.userId && v.issueKey === row.issueKey)) {
+            throw new Error('Unique constraint failed on IssueView');
+          }
+          issueViews.push({ ...row });
+        }
+        return { count: data.length };
+      },
+    },
+
+    issueWorkStatus: {
+      async findMany({ where, include }: { where: { issueKey?: KeyFilter }; include?: { user?: { select: Select } } }) {
+        return [...workStatuses.values()].filter((s) => matchesKey(s.issueKey, where.issueKey)).map((s) => withUser(s, include));
+      },
+      async upsert({
+        where,
+        create,
+        update,
+        include,
+      }: {
+        where: { issueKey: string };
+        create: Omit<FakeIssueWorkStatus, 'updatedAt'>;
+        update: Partial<FakeIssueWorkStatus>;
+        include?: { user?: { select: Select } };
+      }) {
+        const existing = workStatuses.get(where.issueKey);
+        const row: FakeIssueWorkStatus = existing
+          ? { ...existing, ...update, updatedAt: new Date() }
+          : { ...create, updatedAt: new Date() };
+        workStatuses.set(where.issueKey, row);
+        return withUser(row, include);
+      },
+      async deleteMany({ where }: { where: { issueKey?: KeyFilter } }) {
+        let count = 0;
+        for (const key of [...workStatuses.keys()]) {
+          if (matchesKey(key, where.issueKey)) {
+            workStatuses.delete(key);
+            count += 1;
+          }
+        }
+        return { count };
+      },
     },
 
     user: {

@@ -14,6 +14,8 @@ export const OPEN_RANGE: DateRange = { from: '', to: '' };
 export interface IssueListView {
   search: string;
   status: string;
+  // Filtre « Suivi » (voir TRACKING_FILTERS) ; '' = tous.
+  tracking: string;
   // Filtres des colonnes dynamiques, indexés par nom de champ.
   columnFilters: Record<string, string>;
   dateFilters: Record<string, DateRange>;
@@ -25,6 +27,7 @@ export interface IssueListView {
 export const DEFAULT_VIEW: Omit<IssueListView, 'pageSize'> = {
   search: '',
   status: '',
+  tracking: '',
   columnFilters: {},
   dateFilters: {},
   sort: null,
@@ -36,6 +39,7 @@ export const DEFAULT_VIEW: Omit<IssueListView, 'pageSize'> = {
 const PARAM = {
   search: 'q',
   status: 'statut',
+  tracking: 'suivi',
   sort: 'tri',
   direction: 'ordre',
   page: 'page',
@@ -73,6 +77,7 @@ export function parseView(params: URLSearchParams, pageSizes: readonly number[])
   return {
     search: params.get(PARAM.search) ?? '',
     status: params.get(PARAM.status) ?? '',
+    tracking: params.get(PARAM.tracking) ?? '',
     columnFilters,
     dateFilters,
     sort: sortColumn
@@ -88,6 +93,7 @@ export function serializeView(view: IssueListView, defaultPageSize: number): URL
   const params = new URLSearchParams();
   if (view.search.trim()) params.set(PARAM.search, view.search);
   if (view.status) params.set(PARAM.status, view.status);
+  if (view.tracking) params.set(PARAM.tracking, view.tracking);
   for (const [field, value] of Object.entries(view.columnFilters)) {
     if (value) params.set(`${COLUMN_PREFIX}${field}`, value);
   }

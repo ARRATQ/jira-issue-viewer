@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { Drawer } from './Drawer';
 import { AttachmentItem } from './AttachmentItem';
@@ -8,7 +9,11 @@ import { useQueryIssue } from '../hooks/useQueries';
 import { ApiError } from '../lib/apiClient';
 import { groupIssueFields } from '../lib/issueFieldGroups';
 import { formatFieldValue } from '../lib/formatFieldValue';
+import { formatDisplayDate } from '../lib/dateValues';
+import { WORK_STATUS_LABELS, WORK_STATUSES } from '../lib/issueTracking';
+import { markCachedSeen, useSetWorkStatus } from '../hooks/useIssueTracking';
 import type { QueryTab } from '../types/query';
+import type { IssueTracking, WorkStatus } from '../types/issue';
 import './IssueDetailDrawer.css';
 
 interface IssueDetailDrawerProps {
@@ -16,6 +21,8 @@ interface IssueDetailDrawerProps {
   tabs: QueryTab[];
   autresVisibleToUser: boolean;
   issueKey: string | null;
+  // Suivi du dossier tel que connu de la liste (statut partagé, fraîcheur).
+  tracking?: IssueTracking | null;
   isExpanded: boolean;
   onClose: () => void;
   onToggleExpand: () => void;
@@ -26,12 +33,20 @@ export function IssueDetailDrawer({
   tabs,
   autresVisibleToUser,
   issueKey,
+  tracking,
   isExpanded,
   onClose,
   onToggleExpand,
 }: IssueDetailDrawerProps): ReactElement {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { data, isLoading, isError, error } = useQueryIssue(queryId, issueKey ?? '');
+  const loadedKey = data?.key;
+  // Le backend enregistre la consultation en servant la fiche : on retire le
+  // badge « Nouveau / Mis à jour » de la liste sans la recharger.
+  useEffect(() => {
+    if (loadedKey) markCachedSeen(queryClient, [loadedKey]);
+  }, [loadedKey, queryClient]);
   const groups = useMemo(() => {
     const allGroups = groupIssueFields(data?.fields ?? [], tabs, autresVisibleToUser);
     if (user?.role === 'ADMIN') return allGroups;
@@ -77,6 +92,7 @@ export function IssueDetailDrawer({
               <span>Type : {data.issueType ?? '—'}</span>
               <span>Pièces jointes : {visibleAttachments.length}</span>
             </p>
+            <WorkStatusControl issueKey={data.key} tracking={tracking ?? null} currentUserId={user?.id} />
           </header>
 
           <nav className="issue-detail-drawer__tabs" aria-label="Sections de la fiche ticket">
@@ -128,5 +144,50 @@ export function IssueDetailDrawer({
         </div>
       )}
     </Drawer>
+  );
+}
+
+// Statut de suivi partagé : le choisir revient à prendre le dossier en charge.
+function WorkStatusControl({
+  issueKey,
+  tracking,
+  currentUserId,
+}: {
+  issueKey: string;
+  tracking: IssueTracking | null;
+  currentUserId: string | undefined;
+}): ReactElement {
+  const setWorkStatus = useSetWorkStatus(issueKey);
+  const workStatus = tracking?.workStatus ?? null;
+  const owner = workStatus ? (workStatus.userId === currentUserId ? 'vous' : workStatus.userName) : null;
+
+  return (
+    <div className="issue-detail-drawer__tracking">
+      <label>
+        Suivi
+        <select
+          value={workStatus?.status ?? ''}
+          disabled={setWorkStatus.isPending}
+          onChange={(e) => setWorkStatus.mutate((e.target.value || null) as WorkStatus | null)}
+        >
+          <option value="">— Aucun —</option>
+          {WORK_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {WORK_STATUS_LABELS[status]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {workStatus && owner && (
+        <span className="issue-detail-drawer__tracking-owner">
+          Pris en charge par <strong>{owner}</strong> le {formatDisplayDate(workStatus.updatedAt)}
+        </span>
+      )}
+      {setWorkStatus.isError && (
+        <span role="alert" className="issue-detail-drawer__error">
+          {setWorkStatus.error instanceof ApiError ? setWorkStatus.error.message : "Le suivi n'a pas pu être enregistré"}
+        </span>
+      )}
+    </div>
   );
 }

@@ -409,3 +409,38 @@ body.is-resizing-column {
   justify-content: flex-end;
   margin: calc(-1 * var(--space-2)) 0 var(--space-4);
 }
+
+/* Suivi des dossiers : raccourci vers les dossiers nouveaux / modifiés et
+   « marquer comme lu ». */
+.issue-list__changed-toggle,
+.issue-list__mark-seen {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.issue-list__changed-toggle {
+  border-color: var(--color-fresh-updated-text);
+  background: var(--color-fresh-updated-bg);
+  color: var(--color-fresh-updated-text);
+  font-weight: 600;
+}
+
+.issue-list__mark-seen:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.issue-list__mark-seen:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Ligne d'un dossier nouveau ou modifié depuis la dernière visite. */
+.issue-list__row[data-changed] td:nth-child(2) {
+  font-weight: 600;
+}

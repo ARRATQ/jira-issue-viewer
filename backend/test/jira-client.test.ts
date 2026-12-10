@@ -35,7 +35,13 @@ describe('JiraClient (mocked HTTP via undici MockAgent)', () => {
         issues: [
           {
             key: 'PROJ-1',
-            fields: { summary: 'Ticket un', status: { name: 'Open', statusCategory: { key: 'new' } }, issuetype: { name: 'Task' } },
+            fields: {
+              summary: 'Ticket un',
+              status: { name: 'Open', statusCategory: { key: 'new' } },
+              issuetype: { name: 'Task' },
+              created: '2026-12-01T09:00:00.000+0100',
+              updated: '2026-12-10T10:30:00.000+0000',
+            },
           },
           {
             key: 'PROJ-2',
@@ -47,8 +53,9 @@ describe('JiraClient (mocked HTTP via undici MockAgent)', () => {
     const { issues } = await client().searchIssues('project = PROJ');
 
     expect(issues).toEqual([
-      { key: 'PROJ-1', summary: 'Ticket un', status: 'Open', statusCategory: 'new', issueType: 'Task', extraFields: {}, attachmentCounts: { all: 0, fromReporter: 0 } },
-      { key: 'PROJ-2', summary: 'Ticket deux', status: 'Done', statusCategory: 'done', issueType: 'Bug', extraFields: {}, attachmentCounts: { all: 0, fromReporter: 0 } },
+      // Dates Jira normalisées en ISO UTC ; absentes : null.
+      { key: 'PROJ-1', summary: 'Ticket un', status: 'Open', statusCategory: 'new', issueType: 'Task', created: '2026-12-01T08:00:00.000Z', updated: '2026-12-10T10:30:00.000Z', extraFields: {}, attachmentCounts: { all: 0, fromReporter: 0 } },
+      { key: 'PROJ-2', summary: 'Ticket deux', status: 'Done', statusCategory: 'done', issueType: 'Bug', created: null, updated: null, extraFields: {}, attachmentCounts: { all: 0, fromReporter: 0 } },
     ]);
   });
 
@@ -82,6 +89,8 @@ describe('JiraClient (mocked HTTP via undici MockAgent)', () => {
         status: 'Open',
         statusCategory: null,
         issueType: 'Task',
+        created: null,
+        updated: null,
         extraFields: { 'Profil Export': 'Débutant', 'Offre Export': 'Premium' },
         attachmentCounts: { all: 0, fromReporter: 0 },
       },
@@ -124,7 +133,7 @@ describe('JiraClient (mocked HTTP via undici MockAgent)', () => {
 
     expect(issues[0]!.attachmentCounts).toEqual({ all: 4, fromReporter: 2 });
     const fields = new URLSearchParams(requestedPath.split('?')[1]).get('fields')!.split(',');
-    expect(fields).toEqual(expect.arrayContaining(['attachment', 'reporter']));
+    expect(fields).toEqual(expect.arrayContaining(['attachment', 'reporter', 'created', 'updated']));
   });
 
   it('resolves to null an extra field name absent from the catalog, without failing', async () => {

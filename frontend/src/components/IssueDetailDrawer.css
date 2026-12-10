@@ -172,3 +172,23 @@
   margin: 0;
   padding: 0;
 }
+
+.issue-detail-drawer__tracking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.issue-detail-drawer__tracking label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+
+.issue-detail-drawer__tracking-owner {
+  color: var(--color-text-muted);
+}

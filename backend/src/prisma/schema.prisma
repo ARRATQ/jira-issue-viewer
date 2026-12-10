@@ -25,7 +25,13 @@ model User {
   // le mot de passe (mot de passe temporaire), remis à false dès que
   // l'utilisateur change lui-même son mot de passe.
   mustChangePassword Boolean @default(false)
+  // Début du suivi « Nouveau / Mis à jour » pour cet utilisateur, fixé à son
+  // premier chargement d'une liste : les dossiers antérieurs et inchangés
+  // depuis ne sont pas tous signalés comme nouveaux.
+  trackingSince DateTime?
   auditLogs    AuditLog[]
+  issueViews   IssueView[]
+  workStatuses IssueWorkStatus[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 }
@@ -76,4 +82,35 @@ model SavedQuery {
   updatedAt   DateTime @updatedAt
 
   @@index([position])
+}
+
+// Dernière consultation d'un dossier (fiche ouverte ou « marquer comme lu »)
+// par un utilisateur : comparée à la date de modification Jira pour afficher
+// les badges « Nouveau » / « Mis à jour ». Privé à chaque utilisateur.
+model IssueView {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issueKey   String
+  lastSeenAt DateTime
+
+  @@id([userId, issueKey])
+}
+
+enum WorkStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+// Suivi de traitement d'un dossier, partagé entre utilisateurs : statut
+// (À traiter / En cours / Traité) et personne qui l'a pris en charge. Propre
+// à l'application, jamais écrit dans Jira.
+model IssueWorkStatus {
+  issueKey  String     @id
+  status    WorkStatus
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime   @updatedAt
+
+  @@index([userId])
 }

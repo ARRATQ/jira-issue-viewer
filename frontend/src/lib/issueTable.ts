@@ -1,9 +1,13 @@
 import type { IssueSummary } from '../types/issue';
 import { formatDisplayDate, isoDatePart } from './dateValues';
+import { workStatusSortValue } from './issueTracking';
 
 // Colonnes fixes du tableau ; les autres colonnes sont identifiées par leur
 // nom de champ Jira (clé de `extraFields`).
 export type FixedColumn = 'key' | 'summary' | 'status' | 'issueType';
+
+// Colonne « Suivi » (statut de traitement partagé), calculée hors extraFields.
+export const WORK_STATUS_COLUMN = 'workStatus';
 
 export interface SortState {
   column: string;
@@ -60,6 +64,7 @@ export function matchesColumnFilter(value: string | null | undefined, filter: st
 }
 
 function columnValue(issue: IssueSummary, column: string): string | null | undefined {
+  if (column === WORK_STATUS_COLUMN) return workStatusSortValue(issue);
   if (FIXED_COLUMNS.includes(column)) return issue[column as FixedColumn];
   return issue.extraFields[column];
 }

@@ -7,6 +7,7 @@ import { getJiraClientConfig } from '../services/config';
 import { availableColumnsFor, getQueryById, listQueriesSummary } from '../services/savedQueries';
 import { searchIssuesCached } from '../services/issueSearch';
 import { logAction } from '../services/audit';
+import { loadTracking, markSeen } from '../services/issueTracking';
 import {
   ATTACHMENT_COUNT_COLUMN,
   visibleAttachmentsFor,
@@ -52,12 +53,16 @@ queriesRouter.get(
     // n'importe quel champ (tri, filtre, export) : sa valeur rejoint
     // extraFields et respecte la même règle de visibilité que le drawer.
     const availableColumns = [...fieldColumns, { fieldName: ATTACHMENT_COUNT_COLUMN }];
+    // Suivi propre à l'utilisateur (badges, statut de traitement) : calculé
+    // après le cache Jira, qui est partagé entre utilisateurs.
+    const tracking = await loadTracking(req.user!.sub, rawIssues);
     const issues = rawIssues.map(({ attachmentCounts, ...issue }) => ({
       ...issue,
       extraFields: {
         ...issue.extraFields,
         [ATTACHMENT_COUNT_COLUMN]: String(role === 'ADMIN' ? attachmentCounts.all : attachmentCounts.fromReporter),
       },
+      tracking: tracking.get(issue.key) ?? null,
     }));
 
     await logAction({
@@ -103,6 +108,8 @@ queriesRouter.get(
     const client = new JiraClient(await getJiraClientConfig());
     const fieldsMeta = await client.getFieldsMeta();
     const issue = await client.getIssue(req.params.key!, fieldsMeta);
+    // Ouvrir la fiche vaut consultation : le badge « Nouveau / Mis à jour » disparaît.
+    await markSeen(req.user!.sub, [issue.key]);
 
     await logAction({
       userId: req.user!.sub,

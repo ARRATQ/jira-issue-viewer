@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactElement } from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { IssueList } from '../src/pages/IssueList';
@@ -542,21 +542,21 @@ describe('IssueList', () => {
 
     it('reorders dynamic columns by dragging a header onto another', async () => {
       const table = await renderWithBothColumns();
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Profil Export', 'Raison Sociale']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Profil Export', 'Raison Sociale']);
 
       const dt = dataTransfer();
       fireEvent.dragStart(header(table, 'Profil Export'), { dataTransfer: dt });
       fireEvent.dragOver(header(table, 'Raison Sociale'), { dataTransfer: dt });
       fireEvent.drop(header(table, 'Raison Sociale'), { dataTransfer: dt });
 
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Raison Sociale', 'Profil Export']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Raison Sociale', 'Profil Export']);
       const firstRowCells = within(within(table).getAllByRole('row')[1]!).getAllByRole('cell');
-      expect(firstRowCells.map((td) => td.textContent).slice(4)).toEqual(['Acme', 'Débutant']);
+      expect(firstRowCells.map((td) => td.textContent).slice(5)).toEqual(['Acme', 'Débutant']);
     });
 
     it('keeps Clé, Résumé, Statut and Type fixed at the start', async () => {
       const table = await renderWithBothColumns();
-      for (const name of ['Clé', 'Résumé', 'Statut', 'Type']) {
+      for (const name of ['Clé', 'Résumé', 'Statut', 'Suivi', 'Type']) {
         expect(header(table, name)).not.toHaveAttribute('draggable', 'true');
       }
       expect(header(table, 'Profil Export')).toHaveAttribute('draggable', 'true');
@@ -564,7 +564,7 @@ describe('IssueList', () => {
       const dt = dataTransfer();
       fireEvent.dragStart(header(table, 'Raison Sociale'), { dataTransfer: dt });
       fireEvent.drop(header(table, 'Clé'), { dataTransfer: dt });
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Profil Export', 'Raison Sociale']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Profil Export', 'Raison Sociale']);
     });
 
     it('moves a dynamic column with Alt+Left/Right from its header button and keeps the focus', async () => {
@@ -573,19 +573,19 @@ describe('IssueList', () => {
       button.focus();
 
       fireEvent.keyDown(button, { key: 'ArrowLeft', altKey: true });
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Raison Sociale', 'Profil Export']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Raison Sociale', 'Profil Export']);
       expect(button).toHaveFocus();
 
       // Déjà en tête des colonnes dynamiques : il ne passe pas devant Type.
       fireEvent.keyDown(button, { key: 'ArrowLeft', altKey: true });
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Raison Sociale', 'Profil Export']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Raison Sociale', 'Profil Export']);
 
       fireEvent.keyDown(button, { key: 'ArrowRight', altKey: true });
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Profil Export', 'Raison Sociale']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Profil Export', 'Raison Sociale']);
 
       // Sans Alt, les flèches ne déplacent rien.
       fireEvent.keyDown(button, { key: 'ArrowLeft' });
-      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Type', 'Profil Export', 'Raison Sociale']);
+      expect(headerLabels(table)).toEqual(['Clé', 'Résumé', 'Statut', 'Suivi', 'Type', 'Profil Export', 'Raison Sociale']);
     });
 
     it('resizes a column with the handle on its right edge, within 60–800 px, and persists it', async () => {
@@ -846,5 +846,106 @@ describe('IssueList', () => {
 
     await screen.findByRole('table');
     expect(screen.queryByText(/premières issues sur/)).not.toBeInTheDocument();
+  });
+});
+
+describe('IssueList — suivi des dossiers', () => {
+  const ME = { id: 'u1', email: 'u@example.com', name: 'Moi', role: 'USER' as const };
+  const TRACKED_LIST = {
+    ...BASE_LIST,
+    issues: [
+      {
+        key: 'PROJ-1',
+        summary: 'Dossier nouveau',
+        status: 'Open',
+        issueType: 'Task',
+        extraFields: {},
+        tracking: { freshness: 'new', lastSeenAt: null, workStatus: null },
+      },
+      {
+        key: 'PROJ-2',
+        summary: 'Dossier modifié',
+        status: 'Open',
+        issueType: 'Task',
+        extraFields: {},
+        tracking: {
+          freshness: 'updated',
+          lastSeenAt: '2026-12-09T08:00:00.000Z',
+          workStatus: { status: 'IN_PROGRESS', userId: 'u1', userName: 'Moi', updatedAt: '2026-12-09T08:00:00.000Z' },
+        },
+      },
+      {
+        key: 'PROJ-3',
+        summary: 'Dossier traité',
+        status: 'Open',
+        issueType: 'Task',
+        extraFields: {},
+        tracking: {
+          freshness: null,
+          lastSeenAt: '2026-12-09T08:00:00.000Z',
+          workStatus: { status: 'DONE', userId: 'u2', userName: 'Karim', updatedAt: '2026-12-08T08:00:00.000Z' },
+        },
+      },
+    ],
+  };
+
+  beforeEach(async () => {
+    const { setAuth } = await import('../src/lib/authStore');
+    setAuth({ accessToken: 't', refreshToken: 'r', user: ME });
+  });
+
+  function mockList() {
+    vi.mocked(apiFetch).mockImplementation((path: string) => {
+      if (path === '/api/queries/q1/issues') return Promise.resolve(structuredClone(TRACKED_LIST));
+      if (path === '/api/issues/seen') return Promise.resolve(undefined);
+      return Promise.reject(new Error(`unexpected path: ${path}`));
+    });
+  }
+
+  it('shows the Nouveau / Mis à jour badges and who took each dossier in charge', async () => {
+    mockList();
+    renderWithProviders(<IssueList />);
+    const table = await screen.findByRole('table');
+
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(within(rows[0]!).getByText('Nouveau')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Mis à jour')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('En cours')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Traité')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Karim')).toBeInTheDocument();
+    expect(within(rows[2]!).queryByText(/Nouveau|Mis à jour/)).not.toBeInTheDocument();
+  });
+
+  it('filters by tracking and keeps the filter in the URL', async () => {
+    mockList();
+    renderWithProviders(<IssueList />);
+    const table = await screen.findByRole('table');
+
+    fireEvent.change(screen.getByLabelText('Suivi'), { target: { value: 'moi' } });
+    expect(bodyRowCount(table)).toBe(1);
+    expect(within(table).getByText('Dossier modifié')).toBeInTheDocument();
+    expect(currentParams().get('suivi')).toBe('moi');
+
+    fireEvent.change(screen.getByLabelText('Suivi'), { target: { value: 'non-traites' } });
+    expect(bodyRowCount(table)).toBe(2);
+
+    fireEvent.click(screen.getByRole('button', { name: '2 nouveaux ou mis à jour' }));
+    expect(currentParams().get('suivi')).toBe('nouveaux');
+    expect(bodyRowCount(table)).toBe(2);
+  });
+
+  it('marks the displayed new or updated dossiers as read', async () => {
+    mockList();
+    renderWithProviders(<IssueList />);
+    await screen.findByRole('table');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Marquer comme lu (2)' }));
+
+    await waitFor(() => expect(screen.queryByText('Nouveau')).not.toBeInTheDocument());
+    expect(screen.queryByText('Mis à jour')).not.toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledWith('/api/issues/seen', {
+      method: 'POST',
+      body: JSON.stringify({ keys: ['PROJ-1', 'PROJ-2'] }),
+    });
   });
 });

@@ -51,6 +51,10 @@ export interface JiraIssueBase {
 // par requête (SavedQuery.listColumns) — clé = nom de champ Jira demandé.
 export interface JiraIssueSummary extends JiraIssueBase {
   statusCategory: StatusCategory | null;
+  // Dates Jira de création et de dernière modification (ISO 8601, UTC) :
+  // base des badges « Nouveau » / « Mis à jour ».
+  created: string | null;
+  updated: string | null;
   extraFields: Record<string, string | null>;
   // Les deux comptes sont calculés car le résultat de recherche est mis en
   // cache et partagé entre rôles : la route choisit selon le rôle (ADMIN :
@@ -83,6 +87,14 @@ export function extractStatusCategory(rawStatus: unknown): StatusCategory | null
   const category = (rawStatus as { statusCategory?: { key?: unknown } }).statusCategory;
   const key = category?.key;
   return typeof key === 'string' && STATUS_CATEGORIES.includes(key) ? (key as StatusCategory) : null;
+}
+
+// Jira renvoie ses dates au format « 2026-12-10T10:00:00.000+0000 » : on les
+// normalise en ISO UTC pour des comparaisons fiables côté app.
+export function normalizeJiraDate(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  const date = new Date(raw.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 // `total` est le nombre d'issues correspondant au JQL côté Jira ; il peut
@@ -283,7 +295,7 @@ export class JiraClient {
     }));
     const extraIds = [...new Set(resolvedExtraFields.flatMap((f) => f.ids))];
     const fields = [
-      ...new Set(['summary', 'status', 'issuetype', 'attachment', 'reporter', ...extraIds]),
+      ...new Set(['summary', 'status', 'issuetype', 'attachment', 'reporter', 'created', 'updated', ...extraIds]),
     ].join(',');
 
     const fetchPage = async (
@@ -314,6 +326,8 @@ export class JiraClient {
           status: extractScalarFieldValue(issue.fields.status),
           statusCategory: extractStatusCategory(issue.fields.status),
           issueType: extractScalarFieldValue(issue.fields.issuetype),
+          created: normalizeJiraDate(issue.fields.created),
+          updated: normalizeJiraDate(issue.fields.updated),
           extraFields,
           attachmentCounts: countAttachments(issue.fields.attachment, issue.fields.reporter),
         };

@@ -11,7 +11,17 @@ import { ApiError } from '../lib/apiClient';
 import { buildIssuesCsv, csvFileName, downloadCsv } from '../lib/csvExport';
 import { paginate } from '../lib/pagination';
 import { formatDisplayDate, isDateColumn, isoDatePart } from '../lib/dateValues';
-import { matchesColumnFilter, matchesIssueSearch, nextSort, sortIssues, TEXT_SEARCH_THRESHOLD } from '../lib/issueTable';
+import {
+  matchesColumnFilter,
+  matchesIssueSearch,
+  nextSort,
+  sortIssues,
+  TEXT_SEARCH_THRESHOLD,
+  WORK_STATUS_COLUMN,
+} from '../lib/issueTable';
+import { isChanged, matchesTrackingFilter, TRACKING_FILTERS } from '../lib/issueTracking';
+import { useMarkSeen } from '../hooks/useIssueTracking';
+import { FreshnessBadge, WorkStatusTag } from '../components/TrackingBadges';
 import { OPEN_RANGE } from '../lib/issueListView';
 import type { DateRange } from '../lib/issueListView';
 import { describeActiveFilters } from '../lib/activeFilters';
@@ -92,7 +102,17 @@ export function IssueList(): ReactElement {
   // Filtres, recherche, tri et page vivent dans l'URL : un lien partagé ou
   // une page rafraîchie retrouve exactement la même vue.
   const { view, updateView } = useIssueListView(PAGE_SIZE_OPTIONS);
-  const { search: globalSearch, status: statusFilter, columnFilters, dateFilters, sort, page, pageSize } = view;
+  const {
+    search: globalSearch,
+    status: statusFilter,
+    tracking: trackingFilter,
+    columnFilters,
+    dateFilters,
+    sort,
+    page,
+    pageSize,
+  } = view;
+  const markSeen = useMarkSeen();
 
   const issues = data?.issues ?? [];
   const listColumns = data?.listColumns ?? NO_COLUMNS;
@@ -156,6 +176,7 @@ export function IssueList(): ReactElement {
   const issuesBeforeStatus = useMemo(
     () =>
       issues.filter((issue) => {
+        if (!matchesTrackingFilter(issue, trackingFilter, user?.id)) return false;
         if (!matchesIssueSearch(issue, globalSearch, visibleNames, dateColumns)) return false;
         for (const col of visibleColumns) {
           const fieldValue = issue.extraFields[col.fieldName];
@@ -168,12 +189,30 @@ export function IssueList(): ReactElement {
         }
         return true;
       }),
-    [issues, globalSearch, columnFilters, dateFilters, visibleColumns, visibleNames, dateColumns, textColumns],
+    [
+      issues,
+      trackingFilter,
+      user?.id,
+      globalSearch,
+      columnFilters,
+      dateFilters,
+      visibleColumns,
+      visibleNames,
+      dateColumns,
+      textColumns,
+    ],
   );
   const filteredIssues = useMemo(
     () => (statusFilter ? issuesBeforeStatus.filter((issue) => issue.status === statusFilter) : issuesBeforeStatus),
     [issuesBeforeStatus, statusFilter],
   );
+  // Dossiers nouveaux ou modifiés depuis la dernière visite, parmi ceux affichés.
+  const changedKeys = useMemo(
+    () => filteredIssues.filter(isChanged).map((issue) => issue.key),
+    [filteredIssues],
+  );
+  const totalChanged = useMemo(() => issues.filter(isChanged).length, [issues]);
+  const selectedTracking = issues.find((issue) => issue.key === selectedKey)?.tracking ?? null;
   const sortedIssues = useMemo(() => sortIssues(filteredIssues, sort, dateColumns), [filteredIssues, sort, dateColumns]);
 
   const activeFilters = useMemo(
@@ -190,6 +229,10 @@ export function IssueList(): ReactElement {
     updateView({ status: value });
   }
 
+  function changeTrackingFilter(value: string): void {
+    updateView({ tracking: value });
+  }
+
   function changeGlobalSearch(value: string): void {
     updateView({ search: value });
   }
@@ -203,12 +246,13 @@ export function IssueList(): ReactElement {
   }
 
   function resetFilters(): void {
-    updateView({ search: '', status: '', columnFilters: {}, dateFilters: {} });
+    updateView({ search: '', status: '', tracking: '', columnFilters: {}, dateFilters: {} });
   }
 
   function removeFilter(filter: ActiveFilter): void {
     if (filter.kind === 'search') updateView({ search: '' });
     else if (filter.kind === 'status') updateView({ status: '' });
+    else if (filter.kind === 'tracking') updateView({ tracking: '' });
     else if (filter.kind === 'column') updateView({ columnFilters: withoutKey(columnFilters, filter.field ?? '') });
     else updateView({ dateFilters: withoutKey(dateFilters, filter.field ?? '') });
   }
@@ -389,6 +433,26 @@ export function IssueList(): ReactElement {
           {filteredIssues.length} / {issues.length} issue
           {issues.length > 1 ? 's' : ''}
         </span>
+        {totalChanged > 0 && trackingFilter !== TRACKING_FILTERS.changed && (
+          <button
+            type="button"
+            className="issue-list__changed-toggle"
+            onClick={() => changeTrackingFilter(TRACKING_FILTERS.changed)}
+          >
+            {totalChanged} nouveau{totalChanged > 1 ? 'x' : ''} ou mis à jour
+          </button>
+        )}
+        {changedKeys.length > 0 && (
+          <button
+            type="button"
+            className="issue-list__mark-seen"
+            disabled={markSeen.isPending}
+            onClick={() => markSeen.mutate(changedKeys)}
+            title="Retire les badges « Nouveau » et « Mis à jour » des dossiers affichés"
+          >
+            Marquer comme lu ({changedKeys.length})
+          </button>
+        )}
         <CsvExportMenu
           availableColumns={availableColumns}
           visibleColumns={visibleColumns}
@@ -414,11 +478,13 @@ export function IssueList(): ReactElement {
       <IssueFilters
         statusOptions={statusOptions}
         status={statusFilter}
+        tracking={trackingFilter}
         columns={columnOptions}
         columnFilters={columnFilters}
         dateFilters={dateFilters}
         canReset={activeFilters.length > 0}
         onStatusChange={changeStatusFilter}
+        onTrackingChange={changeTrackingFilter}
         onColumnFilterChange={changeColumnFilter}
         onDateFilterChange={changeDateFilter}
         onReset={resetFilters}
@@ -453,22 +519,32 @@ export function IssueList(): ReactElement {
                   {renderSortableHeader('key', 'Clé')}
                   {renderSortableHeader('summary', 'Résumé')}
                   {renderSortableHeader('status', 'Statut')}
+                  {renderSortableHeader(WORK_STATUS_COLUMN, 'Suivi')}
                   {renderSortableHeader('issueType', 'Type')}
                   {visibleColumns.map((col) => renderSortableHeader(col.fieldName, col.fieldName, true))}
                 </tr>
               </thead>
               <tbody>
                 {currentPage.pageItems.map((issue) => (
-                  <tr key={issue.key} onClick={() => setSelectedKey(issue.key)} className="issue-list__row">
+                  <tr
+                    key={issue.key}
+                    onClick={() => setSelectedKey(issue.key)}
+                    className="issue-list__row"
+                    data-changed={isChanged(issue) || undefined}
+                  >
                     <td>
                       <button type="button" className="issue-list__key-button">
                         <Highlight text={issue.key} query={globalSearch} />
                       </button>
+                      <FreshnessBadge freshness={issue.tracking?.freshness} />
                     </td>
                     <td>
                       <Highlight text={issue.summary} query={globalSearch} />
                     </td>
                     <td>{issue.status ? <StatusPill label={issue.status} category={issue.statusCategory} /> : '—'}</td>
+                    <td>
+                      <WorkStatusTag workStatus={issue.tracking?.workStatus} />
+                    </td>
                     <td>{issue.issueType ? <Highlight text={issue.issueType} query={globalSearch} /> : '—'}</td>
                     {visibleColumns.map((col) => (
                       <td key={col.fieldName}>
@@ -501,6 +577,7 @@ export function IssueList(): ReactElement {
         tabs={data.tabs}
         autresVisibleToUser={data.autresVisibleToUser}
         issueKey={selectedKey}
+        tracking={selectedTracking}
         isExpanded={isDrawerExpanded}
         onClose={closeDrawer}
         onToggleExpand={() => setIsDrawerExpanded((v) => !v)}
