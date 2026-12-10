@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '../lib/apiClient';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch, apiFetchBlob } from '../lib/apiClient';
 import type { AdminUser, AuditLogsResponse, Branding, PublicConfig } from '../types/admin';
 
 export function useAdminConfig() {
@@ -92,15 +92,37 @@ export function useUpdateUser() {
 export interface AuditLogsFilters {
   page: number;
   action?: string;
+  from?: string; // instant ISO 8601 inclus
+  to?: string; // instant ISO 8601 inclus
+}
+
+function auditLogsParams(filters: Omit<AuditLogsFilters, 'page'>): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.action) params.set('action', filters.action);
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  return params;
 }
 
 export function useAuditLogs(filters: AuditLogsFilters) {
-  const params = new URLSearchParams();
+  const params = auditLogsParams(filters);
   params.set('page', String(filters.page));
-  if (filters.action) params.set('action', filters.action);
 
   return useQuery({
     queryKey: ['admin', 'audit-logs', filters],
     queryFn: () => apiFetch<AuditLogsResponse>(`/api/admin/audit-logs?${params.toString()}`),
+    // Garde le tableau affiché pendant le rechargement : les filtres restent
+    // à l'écran (et gardent le focus) quand on les modifie.
+    placeholderData: keepPreviousData,
   });
+}
+
+export type AuditExportFormat = 'csv' | 'json';
+
+// Télécharge toutes les entrées correspondant aux filtres (pas seulement la
+// page affichée).
+export function exportAuditLogs(filters: Omit<AuditLogsFilters, 'page'>, format: AuditExportFormat): Promise<Blob> {
+  const params = auditLogsParams(filters);
+  params.set('format', format);
+  return apiFetchBlob(`/api/admin/audit-logs/export?${params.toString()}`);
 }
