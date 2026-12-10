@@ -17,7 +17,8 @@ export type AuditAction =
   | 'RESET_PASSWORD'
   | 'CHANGE_PASSWORD'
   | 'SAVE_QUERY'
-  | 'DELETE_QUERY';
+  | 'DELETE_QUERY'
+  | 'EXPORT_AUDIT_LOGS';
 
 export interface LogActionParams {
   userId: string;

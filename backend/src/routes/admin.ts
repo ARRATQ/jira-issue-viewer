@@ -7,6 +7,15 @@ import { asyncHandler } from '../lib/asyncHandler';
 import { prisma } from '../lib/prisma';
 import { getBranding, getJiraClientConfig, getPublicConfig, setBranding, setConfigValue } from '../services/config';
 import { logAction } from '../services/audit';
+import {
+  AuditFilterError,
+  MAX_AUDIT_EXPORT_ROWS,
+  auditExportFileName,
+  buildAuditLogsCsv,
+  buildAuditLogsJson,
+  buildAuditWhere,
+  type AuditLogQuery,
+} from '../services/auditExport';
 import { validatePasswordStrength } from '../lib/passwordPolicy';
 import { JiraClient } from '../lib/jira';
 import { createAttachmentExportsRouter } from './attachmentExports';
@@ -388,25 +397,25 @@ adminRouter.get(
 
 // --- Logs d'audit ---
 
+function auditQuery(req: { query: unknown }): AuditLogQuery {
+  const q = req.query as Record<string, unknown>;
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+  return { userId: str(q.userId), action: str(q.action), from: str(q.from), to: str(q.to) };
+}
+
 adminRouter.get(
   '/audit-logs',
   asyncHandler(async (req, res) => {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 25)));
-    const { userId, action, from, to } = req.query as Record<string, string | undefined>;
 
-    const where: Prisma.AuditLogWhereInput = {
-      ...(userId ? { userId } : {}),
-      ...(action ? { action } : {}),
-      ...(from || to
-        ? {
-            createdAt: {
-              ...(from ? { gte: new Date(from) } : {}),
-              ...(to ? { lte: new Date(to) } : {}),
-            },
-          }
-        : {}),
-    };
+    let where: Prisma.AuditLogWhereInput;
+    try {
+      where = buildAuditWhere(auditQuery(req));
+    } catch (err) {
+      if (err instanceof AuditFilterError) return void res.status(400).json({ error: err.message });
+      throw err;
+    }
 
     const [items, total] = await Promise.all([
       prisma.auditLog.findMany({
@@ -420,5 +429,54 @@ adminRouter.get(
     ]);
 
     res.json({ items, total, page, pageSize });
+  }),
+);
+
+// Export de toutes les entrées correspondant aux filtres (pas seulement la
+// page affichée), en CSV (Excel FR) ou JSON.
+adminRouter.get(
+  '/audit-logs/export',
+  asyncHandler(async (req, res) => {
+    const format = (req.query.format ?? 'csv') as string;
+    if (format !== 'csv' && format !== 'json') {
+      return void res.status(400).json({ error: 'Format invalide (csv ou json)' });
+    }
+
+    const query = auditQuery(req);
+    let where: Prisma.AuditLogWhereInput;
+    try {
+      where = buildAuditWhere(query);
+    } catch (err) {
+      if (err instanceof AuditFilterError) return void res.status(400).json({ error: err.message });
+      throw err;
+    }
+
+    const total = await prisma.auditLog.count({ where });
+    if (total > MAX_AUDIT_EXPORT_ROWS) {
+      return void res.status(400).json({
+        error: `Trop d'entrées à exporter (${total} > ${MAX_AUDIT_EXPORT_ROWS}) : réduisez la période.`,
+      });
+    }
+
+    const logs = await prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: { user: { select: { email: true, name: true } } },
+    });
+
+    await logAction({
+      userId: req.user!.sub,
+      action: 'EXPORT_AUDIT_LOGS',
+      details: { format, count: logs.length, ...query },
+      req,
+    });
+
+    const body = format === 'csv' ? buildAuditLogsCsv(logs) : buildAuditLogsJson(logs);
+    res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${auditExportFileName(format, query.from, query.to)}"`,
+    );
+    res.send(body);
   }),
 );

@@ -53,6 +53,7 @@ describe('role gating on /api/admin/*', () => {
     ['/api/admin/config', 'get'],
     ['/api/admin/users', 'get'],
     ['/api/admin/audit-logs', 'get'],
+    ['/api/admin/audit-logs/export', 'get'],
     ['/api/admin/queries', 'get'],
     ['/api/admin/jira-fields', 'get'],
   ] as const)('rejects USER role on %s (403)', async (path) => {
@@ -842,5 +843,73 @@ describe('attachments export jobs (background zip + resumable download)', () => 
     it('requires authentication', async () => {
       expect((await request(createApp()).get('/api/me/attachments-exports')).status).toBe(401);
     });
+  });
+});
+
+describe('GET /api/admin/audit-logs/export', () => {
+  function seedLogs() {
+    const logs = fakePrisma.__state.auditLogs;
+    logs.push(
+      { id: 'l1', userId: 'u1', action: 'LOGIN', entityType: null, entityKey: null, details: null, ipAddress: '10.0.0.1', createdAt: new Date('2026-11-01T08:00:00Z') },
+      { id: 'l2', userId: 'u1', action: 'VIEW_ISSUE', entityType: 'issue', entityKey: 'ABC-1', details: { note: '=cmd; "x"' }, ipAddress: null, createdAt: new Date('2026-11-15T12:00:00Z') },
+      { id: 'l3', userId: 'u2', action: 'LOGIN', entityType: null, entityKey: null, details: null, ipAddress: null, createdAt: new Date('2026-12-01T09:00:00Z') },
+    );
+  }
+
+  it('exports as CSV only the entries inside the date range, and logs the export', async () => {
+    seedLogs();
+    const res = await request(createApp())
+      .get('/api/admin/audit-logs/export')
+      .query({ format: 'csv', from: '2026-11-10T00:00:00.000Z', to: '2026-11-30T23:59:59.999Z' })
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('journal-audit-2026-11-10_2026-11-30.csv');
+    const lines = res.text.replace(/^\uFEFF/, '').split('\r\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('Date (UTC);Utilisateur');
+    expect(lines[1]).toContain('2026-11-15T12:00:00.000Z;u1;;VIEW_ISSUE;issue;ABC-1;;');
+    expect(lines[1]).toContain('"{""note"":""=cmd; \\""x\\""""}"');
+
+    const exportLog = fakePrisma.__state.auditLogs.find((l) => l.action === 'EXPORT_AUDIT_LOGS');
+    expect(exportLog?.details).toMatchObject({ format: 'csv', count: 1 });
+  });
+
+  it('exports as JSON with the action filter', async () => {
+    seedLogs();
+    const res = await request(createApp())
+      .get('/api/admin/audit-logs/export')
+      .query({ format: 'json', action: 'LOGIN' })
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.text) as Array<{ id: string; createdAt: string }>;
+    expect(body.map((l) => l.id)).toEqual(['l3', 'l1']);
+    expect(body[0].createdAt).toBe('2026-12-01T09:00:00.000Z');
+  });
+
+  it('rejects an invalid date or an inverted range (400)', async () => {
+    const auth = `Bearer ${tokenFor('ADMIN')}`;
+    const bad = await request(createApp()).get('/api/admin/audit-logs/export').query({ from: 'nope' }).set('Authorization', auth);
+    expect(bad.status).toBe(400);
+
+    const inverted = await request(createApp())
+      .get('/api/admin/audit-logs/export')
+      .query({ from: '2026-12-01T00:00:00Z', to: '2026-11-01T00:00:00Z' })
+      .set('Authorization', auth);
+    expect(inverted.status).toBe(400);
+    expect(inverted.body.error).toContain('début');
+
+    const list = await request(createApp()).get('/api/admin/audit-logs').query({ to: 'nope' }).set('Authorization', auth);
+    expect(list.status).toBe(400);
+  });
+
+  it('rejects an unknown format (400)', async () => {
+    const res = await request(createApp())
+      .get('/api/admin/audit-logs/export')
+      .query({ format: 'xml' })
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+    expect(res.status).toBe(400);
   });
 });
