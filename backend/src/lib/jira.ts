@@ -1,4 +1,5 @@
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
+import { restrictJqlToIssue } from './jql';
 
 export interface JiraConfig {
   baseUrl: string;
@@ -354,6 +355,19 @@ export class JiraClient {
     }
 
     return { issues: pages.flat().slice(0, SEARCH_MAX_ISSUES), total: first.total };
+  }
+
+  // Le dossier fait-il partie des résultats du JQL ? Jira répond 400 quand la
+  // clé n'existe pas (ou que le JQL est invalide) : dans le doute, c'est non.
+  async issueMatchesJql(key: string, jql: string): Promise<boolean> {
+    const query = new URLSearchParams({ jql: restrictJqlToIssue(jql, key), maxResults: '1', fields: 'summary' });
+    try {
+      const data = (await this.request(`/rest/api/2/search?${query.toString()}`)) as { issues?: unknown[] };
+      return (data.issues?.length ?? 0) > 0;
+    } catch (err) {
+      if (err instanceof JiraApiError && err.status === 400) return false;
+      throw err;
+    }
   }
 
   async getIssue(key: string, fieldsMeta: Map<string, string>): Promise<JiraIssueDetail> {

@@ -8,6 +8,7 @@ vi.mock('../src/lib/prisma', () => ({ prisma: fakePrisma }));
 const fakeJiraClient = {
   searchIssues: vi.fn(),
   getIssue: vi.fn(),
+  issueMatchesJql: vi.fn(),
   getFieldsMeta: vi.fn(),
 };
 
@@ -116,6 +117,7 @@ describe('suivi des dossiers via les routes', () => {
     expect((await trackingOf(alice.id, query.id))['PROJ-1'].freshness).toBe('new');
 
     fakeJiraClient.getFieldsMeta.mockResolvedValue(new Map());
+    fakeJiraClient.issueMatchesJql.mockResolvedValue(true);
     fakeJiraClient.getIssue.mockResolvedValue({ key: 'PROJ-1', summary: 'Nouveau', status: 'Open', issueType: 'Task', fields: [], attachments: [], reporterId: null, reporterName: null });
     const res = await request(createApp()).get(`/api/queries/${query.id}/issues/PROJ-1`).set('Authorization', auth(alice.id));
     expect(res.status).toBe(200);

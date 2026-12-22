@@ -53,7 +53,6 @@ export interface AttachmentMeta {
   filename: string;
   mimeType: string;
   size: number;
-  contentUrl: string;
   authorId: string | null;
   authorName: string | null;
 }
