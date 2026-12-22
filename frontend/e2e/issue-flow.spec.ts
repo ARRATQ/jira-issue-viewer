@@ -77,7 +77,7 @@ test.describe('login → navigation par requête → liste → détail → tél�
           issueType: 'Task',
           fields: [{ id: 'customfield_10010', name: 'Raison Sociale', value: 'Solution X' }],
           attachments: [
-            { id: '1001', filename: 'cahier-des-charges.pdf', mimeType: 'application/pdf', size: 12, contentUrl: 'ignored-by-frontend', authorId: 'rep1', authorName: 'Jane Doe' },
+            { id: '1001', filename: 'cahier-des-charges.pdf', mimeType: 'application/pdf', size: 12, authorId: 'rep1', authorName: 'Jane Doe' },
           ],
           // USER ne voit que les PJ déposées par le rapporteur : l'auteur de la
           // PJ ci-dessus correspond au rapporteur pour qu'elle reste visible.

@@ -23,7 +23,7 @@ describe('AttachmentItem', () => {
       <AttachmentItem
         queryId="q1"
         issueKey="PROJ-1"
-        attachment={{ id: '1', filename: 'photo.png', mimeType: 'image/png', size: 1024, contentUrl: 'x' }}
+        attachment={{ id: '1', filename: 'photo.png', mimeType: 'image/png', size: 1024 }}
       />,
     );
 
@@ -43,7 +43,6 @@ describe('AttachmentItem', () => {
           filename: 'data.xlsx',
           mimeType: 'application/vnd.ms-excel',
           size: 2048,
-          contentUrl: 'x',
         }}
       />,
     );
@@ -58,7 +57,7 @@ describe('AttachmentItem', () => {
       <AttachmentItem
         queryId="q1"
         issueKey="PROJ-1"
-        attachment={{ id: '3', filename: 'photo.png', mimeType: 'image/png', size: 1024, contentUrl: 'x' }}
+        attachment={{ id: '3', filename: 'photo.png', mimeType: 'image/png', size: 1024 }}
       />,
     );
 

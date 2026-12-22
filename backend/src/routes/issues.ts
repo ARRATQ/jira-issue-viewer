@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../lib/asyncHandler';
+import { isIssueKey } from '../lib/issueKey';
 import { logAction } from '../services/audit';
 import { isWorkStatus, markSeen, MAX_KEYS_PER_REQUEST, setWorkStatus } from '../services/issueTracking';
 
@@ -9,12 +10,6 @@ import { isWorkStatus, markSeen, MAX_KEYS_PER_REQUEST, setWorkStatus } from '../
 export const issuesRouter = Router();
 
 issuesRouter.use(authMiddleware);
-
-const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/i;
-
-function isIssueKey(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 100 && ISSUE_KEY.test(value);
-}
 
 // « Marquer comme lu » : une ou plusieurs clés de dossier.
 issuesRouter.post(

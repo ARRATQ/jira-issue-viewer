@@ -9,6 +9,7 @@ vi.mock('../src/lib/prisma', () => ({ prisma: fakePrisma }));
 
 const fakeJiraClient = {
   searchIssues: vi.fn(),
+  issueMatchesJql: vi.fn(),
   getIssue: vi.fn(),
   getFieldsMeta: vi.fn(),
   getAttachmentsWithReporter: vi.fn(),
@@ -33,6 +34,7 @@ beforeAll(() => {
 beforeEach(() => {
   fakePrisma.reset();
   vi.clearAllMocks();
+  fakeJiraClient.issueMatchesJql.mockResolvedValue(true);
   // Le cache des recherches est un état de module : un résultat mis en cache
   // par un test fausserait le suivant.
   clearIssueSearchCache();
@@ -489,5 +491,101 @@ describe('GET /api/queries/:queryId/issues/:key/attachments.zip', () => {
   it('returns 401 without a token', async () => {
     const res = await request(createApp()).get('/api/queries/q/issues/PROJ-1/attachments.zip');
     expect(res.status).toBe(401);
+  });
+});
+
+describe('GET /api/queries/:queryId/issues/:key — content by role', () => {
+  const field = (name: string) => ({ id: name, name, value: `valeur ${name}` });
+  const attachment = (id: string, authorId: string) => ({
+    id,
+    filename: `${id}.pdf`,
+    mimeType: 'application/pdf',
+    size: 1,
+    contentUrl: `https://jira.example.com/${id}`,
+    authorId,
+    authorName: null,
+  });
+
+  async function getDetail(role: 'ADMIN' | 'USER', autresVisibleToUser = false) {
+    const query = await createQuery({
+      name: 'Export',
+      jql: 'project = PROJ',
+      tabs: [
+        { id: 'infos', label: 'Infos', position: 0, visibleToUser: true, fields: [{ fieldName: 'raison  sociale' }] },
+        { id: 'interne', label: 'Interne', position: 1, visibleToUser: false, fields: [{ fieldName: 'Marge' }] },
+      ],
+      autresVisibleToUser,
+    });
+    fakeJiraClient.getFieldsMeta.mockResolvedValue(new Map());
+    fakeJiraClient.getIssue.mockResolvedValue({
+      key: 'PROJ-1',
+      summary: 'Un',
+      status: 'Open',
+      issueType: 'Task',
+      fields: [field('Raison Sociale :'), field('Marge'), field('Description')],
+      attachments: [attachment('a', 'reporter'), attachment('b', 'agent')],
+      reporterId: 'reporter',
+      reporterName: null,
+    });
+    const res = await request(createApp())
+      .get(`/api/queries/${query.id}/issues/PROJ-1`)
+      .set('Authorization', `Bearer ${tokenFor(role)}`);
+    expect(res.status).toBe(200);
+    return {
+      names: res.body.fields.map((f: { name: string }) => f.name),
+      attachments: res.body.attachments as Array<Record<string, unknown>>,
+    };
+  }
+
+  it('sends USER only the fields of visible tabs and the attachments of the reporter', async () => {
+    const { names, attachments } = await getDetail('USER');
+    expect(names).toEqual(['Raison Sociale :']);
+    expect(attachments.map((a) => a.id)).toEqual(['a']);
+    expect(attachments[0]).not.toHaveProperty('contentUrl');
+  });
+
+  it('adds unmapped fields when "Autres" is open to USER, never those of a hidden tab', async () => {
+    const { names } = await getDetail('USER', true);
+    expect(names).toEqual(['Raison Sociale :', 'Description']);
+  });
+
+  it('sends everything to ADMIN, except the Jira URL of attachments', async () => {
+    const { names, attachments } = await getDetail('ADMIN');
+    expect(names).toEqual(['Raison Sociale :', 'Marge', 'Description']);
+    expect(attachments.map((a) => a.id)).toEqual(['a', 'b']);
+    expect(attachments.some((a) => 'contentUrl' in a)).toBe(false);
+  });
+});
+
+describe('issue routes — the issue must belong to the query', () => {
+  const SUFFIXES = ['', '/attachments.zip', '/attachments/1'];
+
+  function expectNoIssueRead() {
+    expect(fakeJiraClient.getIssue).not.toHaveBeenCalled();
+    expect(fakeJiraClient.getAttachmentsWithReporter).not.toHaveBeenCalled();
+    expect(fakePrisma.__state.auditLogs).toHaveLength(0);
+  }
+
+  it.each(SUFFIXES)('returns 404 for an issue outside the query (%s)', async (suffix) => {
+    const query = await createQuery({ name: 'Export', jql: 'project = PROJ' });
+    fakeJiraClient.issueMatchesJql.mockResolvedValue(false);
+    for (const role of ['USER', 'ADMIN'] as const) {
+      const res = await request(createApp())
+        .get(`/api/queries/${query.id}/issues/OTHER-9${suffix}`)
+        .set('Authorization', `Bearer ${tokenFor(role)}`);
+      expect(res.status).toBe(404);
+    }
+    expect(fakeJiraClient.issueMatchesJql).toHaveBeenCalledWith('OTHER-9', 'project = PROJ');
+    expectNoIssueRead();
+  });
+
+  it.each(SUFFIXES)('returns 404 for a malformed key, without calling Jira (%s)', async (suffix) => {
+    const query = await createQuery({ name: 'Export', jql: 'project = PROJ' });
+    const res = await request(createApp())
+      .get(`/api/queries/${query.id}/issues/${encodeURIComponent('PROJ-1/x')}${suffix}`)
+      .set('Authorization', `Bearer ${tokenFor('USER')}`);
+    expect(res.status).toBe(404);
+    expect(fakeJiraClient.issueMatchesJql).not.toHaveBeenCalled();
+    expectNoIssueRead();
   });
 });

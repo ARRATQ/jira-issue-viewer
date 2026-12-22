@@ -59,6 +59,34 @@ describe('JiraClient (mocked HTTP via undici MockAgent)', () => {
     ]);
   });
 
+  it('issueMatchesJql restricts the search to one issue and reports whether it matched', async () => {
+    const pool = mockAgent.get(ORIGIN);
+    const paths: string[] = [];
+    for (const issues of [[{ key: 'PROJ-1' }], []]) {
+      pool
+        .intercept({ path: /\/jira\/rest\/api\/2\/search.*/, method: 'GET' })
+        .reply(200, ({ path }) => {
+          paths.push(path);
+          return { total: issues.length, issues };
+        });
+    }
+
+    const jql = 'project = PROJ ORDER BY created';
+    expect(await client().issueMatchesJql('PROJ-1', jql)).toBe(true);
+    expect(await client().issueMatchesJql('OTHER-9', jql)).toBe(false);
+    expect(new URL(paths[0]!, ORIGIN).searchParams.get('jql')).toBe('issuekey = "PROJ-1" AND (project = PROJ)');
+  });
+
+  it('issueMatchesJql treats a Jira 400 as no match, and propagates other errors', async () => {
+    const pool = mockAgent.get(ORIGIN);
+    const search = { path: /\/jira\/rest\/api\/2\/search.*/, method: 'GET' };
+    pool.intercept(search).reply(400, { errorMessages: ['unknown issue'] });
+    pool.intercept(search).reply(503, 'down');
+
+    expect(await client().issueMatchesJql('PROJ-404', 'project = PROJ')).toBe(false);
+    await expect(client().issueMatchesJql('PROJ-1', 'project = PROJ')).rejects.toBeInstanceOf(JiraApiError);
+  });
+
   it('resolves requested extra field names into the extraFields map', async () => {
     const pool = mockAgent.get(ORIGIN);
     pool.intercept({ path: '/jira/rest/api/2/field', method: 'GET' }).reply(200, fieldCatalog);

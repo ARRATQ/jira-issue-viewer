@@ -1,11 +1,14 @@
 import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { authMiddleware } from '../middleware/auth';
 import { asyncHandler } from '../lib/asyncHandler';
+import { isIssueKey } from '../lib/issueKey';
 import { JiraClient } from '../lib/jira';
 import { getJiraClientConfig } from '../services/config';
-import { availableColumnsFor, getQueryById, listQueriesSummary } from '../services/savedQueries';
+import { availableColumnsFor, getQueryById, listQueriesSummary, type SavedQueryRecord } from '../services/savedQueries';
 import { searchIssuesCached } from '../services/issueSearch';
+import { issueDetailFor } from '../services/issueVisibility';
 import { logAction } from '../services/audit';
 import { loadTracking, markSeen } from '../services/issueTracking';
 import {
@@ -18,6 +21,30 @@ import {
 export const queriesRouter = Router();
 
 queriesRouter.use(authMiddleware);
+
+interface IssueContext {
+  savedQuery: SavedQueryRecord;
+  issueKey: string;
+  client: JiraClient;
+}
+
+// Contrôle commun aux routes d'un dossier : la requête existe et le dossier
+// fait partie de ses résultats. Sinon répond 404 (même message que le dossier
+// existe ou non dans Jira) et renvoie null.
+async function loadIssueContext(req: Request, res: Response): Promise<IssueContext | null> {
+  const savedQuery = await getQueryById(req.params.queryId!);
+  if (!savedQuery) {
+    res.status(404).json({ error: 'Requête introuvable' });
+    return null;
+  }
+  const issueKey = req.params.key;
+  if (savedQuery.jql && isIssueKey(issueKey)) {
+    const client = new JiraClient(await getJiraClientConfig());
+    if (await client.issueMatchesJql(issueKey, savedQuery.jql)) return { savedQuery, issueKey, client };
+  }
+  res.status(404).json({ error: 'Dossier introuvable dans cette requête' });
+  return null;
+}
 
 // Liste des requêtes sauvegardées, pour construire la navigation — tous
 // rôles authentifiés (pas juste ADMIN, contrairement à leur gestion).
@@ -99,15 +126,12 @@ queriesRouter.get(
 queriesRouter.get(
   '/:queryId/issues/:key',
   asyncHandler(async (req, res) => {
-    const savedQuery = await getQueryById(req.params.queryId!);
-    if (!savedQuery) {
-      res.status(404).json({ error: 'Requête introuvable' });
-      return;
-    }
+    const context = await loadIssueContext(req, res);
+    if (!context) return;
+    const { savedQuery, issueKey, client } = context;
 
-    const client = new JiraClient(await getJiraClientConfig());
     const fieldsMeta = await client.getFieldsMeta();
-    const issue = await client.getIssue(req.params.key!, fieldsMeta);
+    const issue = await client.getIssue(issueKey, fieldsMeta);
     // Ouvrir la fiche vaut consultation : le badge « Nouveau / Mis à jour » disparaît.
     await markSeen(req.user!.sub, [issue.key]);
 
@@ -120,7 +144,7 @@ queriesRouter.get(
       req,
     });
 
-    res.json(issue);
+    res.json(issueDetailFor(req.user!.role, issue, savedQuery));
   }),
 );
 
@@ -130,14 +154,10 @@ queriesRouter.get(
 queriesRouter.get(
   '/:queryId/issues/:key/attachments.zip',
   asyncHandler(async (req, res) => {
-    const savedQuery = await getQueryById(req.params.queryId!);
-    if (!savedQuery) {
-      res.status(404).json({ error: 'Requête introuvable' });
-      return;
-    }
+    const context = await loadIssueContext(req, res);
+    if (!context) return;
+    const { savedQuery, issueKey, client } = context;
 
-    const issueKey = req.params.key!;
-    const client = new JiraClient(await getJiraClientConfig());
     const { attachments, reporterId } = await client.getAttachmentsWithReporter(issueKey);
     const visible = visibleAttachmentsFor(req.user!.role, attachments, reporterId);
     if (visible.length === 0) {
@@ -176,14 +196,11 @@ queriesRouter.get(
 queriesRouter.get(
   '/:queryId/issues/:key/attachments/:id',
   asyncHandler(async (req, res) => {
-    const savedQuery = await getQueryById(req.params.queryId!);
-    if (!savedQuery) {
-      res.status(404).json({ error: 'Requête introuvable' });
-      return;
-    }
+    const context = await loadIssueContext(req, res);
+    if (!context) return;
+    const { savedQuery, issueKey, client } = context;
 
-    const client = new JiraClient(await getJiraClientConfig());
-    const { attachments, reporterId } = await client.getAttachmentsWithReporter(req.params.key!);
+    const { attachments, reporterId } = await client.getAttachmentsWithReporter(issueKey);
     // Même règle de visibilité que le drawer et le zip. Une pièce jointe non
     // visible répond 404 comme une pièce jointe inexistante : on ne révèle
     // pas son existence à un USER qui devinerait son id.
@@ -202,7 +219,7 @@ queriesRouter.get(
       action: 'DOWNLOAD_ATTACHMENT',
       entityType: 'attachment',
       entityKey: attachment.id,
-      details: { queryId: savedQuery.id, issueKey: req.params.key, filename: attachment.filename },
+      details: { queryId: savedQuery.id, issueKey, filename: attachment.filename },
       req,
     });
 
